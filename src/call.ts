@@ -4,16 +4,19 @@ import {
   AudioPresets,
   ConnectionState,
   DisconnectReason,
+  LocalVideoTrack,
   Room,
   RoomEvent,
   ScreenSharePresets,
   Track,
   VideoPresets,
+  createLocalVideoTrack,
   type Participant,
   type RemoteTrack,
   type VideoTrack,
 } from 'livekit-client'
 import { dataSaver } from './dataSaver'
+import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
 import { ApiError, type CallPass, answerCall, avatarsFor, inviteToCall, callHost, callPass, callRow, callStatus, endCall, startCallRpc } from './api'
 import { addLocalAudio } from './library'
 import { EXTENSION, LABEL, RECORDER_TYPES, getRecFormat, resolveRecFormat, type RecFormat } from './recfmt'
@@ -34,6 +37,7 @@ export type CallState = {
   micOn: boolean
   camOn: boolean
   sharing: boolean // I am sharing my screen
+  present: { index: number; count: number } | null // I am showing slides from my phone
   canSpeak: boolean
   locked: boolean
   people: Row[]
@@ -64,6 +68,7 @@ const idle: CallState = {
   micOn: false,
   camOn: false,
   sharing: false,
+  present: null,
   canSpeak: true,
   locked: false,
   people: [],
@@ -175,6 +180,7 @@ function refresh() {
       micOn: room.localParticipant.isMicrophoneEnabled,
       camOn: room.localParticipant.isCameraEnabled,
       sharing: room.localParticipant.isScreenShareEnabled,
+      ...(room.localParticipant.isScreenShareEnabled || !st.present ? {} : { present: null }),
       canSpeak: room.localParticipant.permissions?.canPublish !== false,
     })
   }, 120)
@@ -195,6 +201,7 @@ function cleanup(reason = '') {
   stopMixer(true)
   audioEls.forEach((el) => el.remove())
   audioEls.clear()
+  stopPresenting()
   const r = room
   room = null
   void r?.disconnect()
@@ -582,8 +589,9 @@ export async function toggleScreenShare() {
   try {
     if (lp.isScreenShareEnabled) {
       await lp.setScreenShareEnabled(false)
+      stopPresenting()
     } else {
-      if (!canShareScreen()) return set({ notice: 'Sharing your screen works from a computer. On a phone you can watch what others share.' })
+      if (!canShareScreen()) return set({ notice: 'Sharing your screen works from a computer. On a phone you can present photos or show your back camera.' })
       if (st.canSpeak === false) return set({ notice: 'The host has locked sharing for now.' })
       const other = [...room.remoteParticipants.values()].find((p) => p.isScreenShareEnabled)
       if (other) return set({ notice: `${other.name || 'Someone'} is already sharing their screen.` })
@@ -598,6 +606,78 @@ export async function toggleScreenShare() {
     const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
     // Closing the browser's own "choose a screen" box counts as changing your mind, not as an error.
     if (!denied) set({ notice: 'Could not share your screen. Try again.' })
+  }
+  refresh()
+}
+
+// ---------- presenting from a phone ----------
+
+let slides: Slideshow | null = null
+let backCam: LocalVideoTrack | null = null
+
+/** Phones cannot share their screen, but can present photos or show something with the back camera. */
+export const canPresentFromPhone = () => !canShareScreen() && typeof navigator !== 'undefined' && !!navigator.mediaDevices
+
+function stopPresenting() {
+  slides?.stop()
+  slides = null
+  backCam?.stop()
+  backCam = null
+  if (st.present) set({ present: null })
+}
+
+async function publishShare(track: MediaStreamTrack | LocalVideoTrack) {
+  if (!room) return
+  const lp = room.localParticipant
+  if (st.canSpeak === false) return set({ notice: 'The host has locked sharing for now.' })
+  const other = [...room.remoteParticipants.values()].find((p) => p.isScreenShareEnabled)
+  if (other) return set({ notice: `${other.name || 'Someone'} is already sharing.` })
+  const lt = track instanceof LocalVideoTrack ? track : new LocalVideoTrack(track, undefined, false)
+  const saver = dataSaver()
+  await lp.publishTrack(lt, {
+    source: Track.Source.ScreenShare,
+    simulcast: false,
+    videoEncoding: { maxBitrate: saver ? 150_000 : 400_000, maxFramerate: saver ? 3 : 5 },
+  })
+}
+
+/** Shows the chosen photos to everyone in the call, one slide at a time. */
+export async function presentSlides(files: File[]) {
+  if (!room || files.length === 0) return
+  try {
+    if (!canPresentSlides()) return set({ notice: 'This phone cannot present slides. Try the back camera instead.' })
+    stopPresenting()
+    slides = await makeSlideshow(files)
+    await publishShare(slides.track)
+    if (room.localParticipant.isScreenShareEnabled) set({ present: { index: 0, count: slides.count } })
+    else stopPresenting()
+  } catch {
+    stopPresenting()
+    set({ notice: 'Could not present those pictures. Try fewer or smaller ones.' })
+  }
+  refresh()
+}
+
+/** Next (1) or previous (-1) slide. */
+export function slideStep(dir: 1 | -1) {
+  if (!slides || !st.present) return
+  set({ present: { index: slides.go(dir), count: slides.count } })
+}
+
+/** Shows what the back camera sees (a page, a board, a room) to everyone in the call. */
+export async function presentBackCamera() {
+  if (!room) return
+  try {
+    stopPresenting()
+    const saver = dataSaver()
+    const t = await createLocalVideoTrack({ facingMode: 'environment', resolution: saver ? VideoPresets.h360.resolution : VideoPresets.h540.resolution })
+    backCam = t
+    await publishShare(t)
+    if (!room.localParticipant.isScreenShareEnabled) stopPresenting()
+  } catch (e) {
+    stopPresenting()
+    const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
+    set({ notice: denied ? 'The camera is blocked. Allow it in your browser to share.' : 'Could not start the back camera.' })
   }
   refresh()
 }

@@ -2419,3 +2419,6 @@ select.sheet-input { appearance: auto; }
 
 .profile-actions { display: flex; gap: 10px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
 .profile-actions .profile-action { margin-top: 0; min-width: 130px; }
+
+.slide-nav { display: flex; gap: 8px; justify-content: center; margin: 8px 0; }
+.slide-nav .btn { min-height: 44px; }

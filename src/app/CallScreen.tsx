@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PatternLayer } from '../PatternLayer'
 import {
   clearCallError,
@@ -7,6 +7,10 @@ import {
   showCall,
   canRecordScreen,
   canShareScreen,
+  canPresentFromPhone,
+  presentBackCamera,
+  presentSlides,
+  slideStep,
   screenTrack,
   toggleScreenShare,
   warmRecorder,
@@ -50,6 +54,8 @@ export function CallLayer() {
   const [adding, setAdding] = useState<Person[] | null>(null)
   const [addFilter, setAddFilter] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
+  const [presentSheet, setPresentSheet] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
   const [starting, setStarting] = useState<'audio' | 'screen'>('audio') // which Record button was pressed
   const hostLive = c.phase === 'live' && c.role === 'host'
   useEffect(() => {
@@ -156,7 +162,17 @@ export function CallLayer() {
         <div className="screen-stage" aria-label="Shared screen">
           {sharer?.me ? (
             <div className="video-tile screen self-share">
-              <p>You are sharing your screen.</p>
+              <p>{c.present ? `You are presenting · slide ${c.present.index + 1} of ${c.present.count}` : canShareScreen() ? 'You are sharing your screen.' : 'You are showing your back camera.'}</p>
+              {c.present && c.present.count > 1 && (
+                <div className="slide-nav">
+                  <button type="button" className="btn btn-quiet" disabled={c.present.index === 0} onClick={() => slideStep(-1)}>
+                    ‹ Back
+                  </button>
+                  <button type="button" className="btn" disabled={c.present.index >= c.present.count - 1} onClick={() => slideStep(1)}>
+                    Next ›
+                  </button>
+                </div>
+              )}
               <button type="button" className="btn" onClick={() => void toggleScreenShare()}>
                 Stop sharing
               </button>
@@ -264,9 +280,9 @@ export function CallLayer() {
           )}
           <button
             type="button"
-            className={`ctl${c.sharing ? ' on' : ''}${canShareScreen() ? '' : ' soon'}`}
+            className={`ctl${c.sharing ? ' on' : ''}${canShareScreen() || canPresentFromPhone() ? '' : ' soon'}`}
             aria-pressed={c.sharing}
-            onClick={() => void toggleScreenShare()}
+            onClick={() => (!c.sharing && canPresentFromPhone() ? setPresentSheet(true) : void toggleScreenShare())}
           >
             <ScreenShareIcon />
             <span>{c.sharing ? 'Stop sharing' : 'Share'}</span>
@@ -337,6 +353,52 @@ export function CallLayer() {
           </button>
         </div>
       </footer>
+
+      <input
+        ref={picker}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ''
+          if (files.length > 0) void presentSlides(files)
+        }}
+      />
+      {presentSheet && (
+        <div className="sheet-wrap" onClick={() => setPresentSheet(false)}>
+          <div className="sheet" role="dialog" aria-label="Show something to the call" onClick={(e) => e.stopPropagation()}>
+            <p className="sheet-title">Show something to the call</p>
+            <p className="muted">Phones cannot share their own screen. You can present pictures or show what your back camera sees.</p>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setPresentSheet(false)
+                  picker.current?.click()
+                }}
+              >
+                Present photos (slides)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setPresentSheet(false)
+                  void presentBackCamera()
+                }}
+              >
+                Show with the back camera
+              </button>
+              <button type="button" className="btn btn-quiet" onClick={() => setPresentSheet(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {adding && (
         <div className="sheet-wrap" onClick={() => setAdding(null)}>
