@@ -7,7 +7,7 @@ import { MediaBubble } from './MediaBubble'
 import { ProfileView } from './ProfileView'
 import { ReportSheet } from './ReportSheet'
 import { QUICK_REACTIONS, STICKERS } from '../stickers'
-import { chatReceipts, listReactions, reactTo, type Reaction, type Receipts } from '../api'
+import { chatReceipts, listReactions, reactTo, usernamesFor, type Reaction, type Receipts } from '../api'
 import { TicksIcon } from './icons'
 import { useBlocks } from '../blocks'
 import { dataSaver } from '../dataSaver'
@@ -361,13 +361,28 @@ export function ChatView({
       asked.current = Date.now()
       groupMembers(chat.id)
         .then((ms) => {
-          setNames(new Map(ms.map((x) => [x.id, x.username])))
+          const known = new Map(ms.map((x) => [x.id, x.username]))
+          setNames((prev) => new Map([...prev, ...known]))
           setPeople(new Map(ms.map((x) => [x.id, { id: x.id, username: x.username, avatar_url: x.avatar_url }])))
           setAmAdmin(ms.some((x) => x.id === me && x.role === 'admin'))
         })
         .catch(() => {})
     }
   }, [isGroup, messages, names, chat.id, me])
+
+  // People who have left still wrote messages and history notes ("@dee left"): look their names up once.
+  const lookedUp = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isGroup || names.size === 0) return
+    const gone = [...new Set(messages.map((m) => m.sender_id))].filter((id) => id !== me && !names.has(id) && !lookedUp.current.has(id))
+    if (gone.length === 0) return
+    gone.forEach((id) => lookedUp.current.add(id))
+    usernamesFor(gone)
+      .then((extra) => {
+        if (extra.size > 0) setNames((prev) => new Map([...prev, ...extra]))
+      })
+      .catch(() => {})
+  }, [isGroup, messages, names, me])
 
   useLayoutEffect(() => {
     const el = list.current
@@ -856,6 +871,13 @@ export function ChatView({
         {loaded && messages.length === 0 && <p className="muted center">No messages yet. Say hello 👋</p>}
         {messages.map((m) => {
           const mine = m.sender_id === me
+          if (m.kind === 'system') {
+            return (
+              <p key={m.id} className="sys-note">
+                {mine ? 'You' : `@${names.get(m.sender_id) ?? '…'}`} {m.body}
+              </p>
+            )
+          }
           if (m.kind === 'call') {
             const who = mine ? 'You' : isGroup ? `@${names.get(m.sender_id) ?? '…'}` : chat.name
             const note = callNote(m, mine, who)
@@ -878,7 +900,7 @@ export function ChatView({
           return (
             <div key={m.id} data-mid={m.id} className={`bubble-row${mine ? ' mine' : ''}`}>
               <div
-                className={`bubble${mine ? ' mine' : ''}${m.kind === 'sticker' && !m.deleted_at ? ' sticker-bubble' : ''}${m.status === 'failed' ? ' failed' : ''}${m.deleted_at ? ' deleted' : ''}`}
+                className={`bubble${mine ? ' mine' : ''}${(m.kind === 'image' || m.kind === 'video' || m.kind === 'file') && !m.deleted_at ? ' has-media' : ''}${m.kind === 'sticker' && !m.deleted_at ? ' sticker-bubble' : ''}${m.status === 'failed' ? ' failed' : ''}${m.deleted_at ? ' deleted' : ''}`}
                 onContextMenu={(e) => {
                   if (m.deleted_at || m.status) return
                   e.preventDefault()

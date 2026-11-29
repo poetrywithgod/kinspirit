@@ -31,3 +31,8 @@ export async function openDirect(p: Person, opts: { call?: boolean } = {}): Prom
   opener?.(target)
   if (opts.call) void startCall({ id, name: target.name, kind: 'direct' })
 }
+
+/** Opens a group chat (a workspace channel, say) by its id. */
+export function openGroup(id: string, name: string) {
+  opener?.({ id, name, avatar: null, kind: 'group' })
+}

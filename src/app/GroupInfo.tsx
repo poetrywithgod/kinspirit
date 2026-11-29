@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   ApiError,
   addGroupMembers,
+  groupHistory,
   groupMembers,
   groupRules,
   setGroupRules,
@@ -15,13 +16,16 @@ import {
   renameGroup,
   setGroupAdmin,
   type GroupMember,
+  type Message,
   type Person,
+  usernamesFor,
 } from '../api'
 import { PatternLayer } from '../PatternLayer'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
 import { ContactPicker } from './ContactPicker'
 import { BackIcon, DotsIcon, PlusIcon } from './icons'
+import { shortWhen } from '../time'
 import { ProfileView } from './ProfileView'
 
 type Sheet =
@@ -52,6 +56,22 @@ export function GroupInfo({
   const [busy, setBusy] = useState(false)
   const [requests, setRequests] = useState<JoinRequest[]>([])
   const [rules, setRules] = useState<GroupRules | null>(null)
+  const [history, setHistory] = useState<{ m: Message; who: string }[] | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+
+  const openHistory = async () => {
+    if (showHistory) return setShowHistory(false)
+    setShowHistory(true)
+    try {
+      const rows = await groupHistory(chat.id)
+      const names = new Map((members ?? []).map((x) => [x.id, x.username]))
+      const missing = rows.map((r) => r.sender_id).filter((id) => !names.has(id))
+      if (missing.length > 0) (await usernamesFor(missing)).forEach((u, id) => names.set(id, u))
+      setHistory(rows.map((m) => ({ m, who: m.sender_id === me ? 'You' : `@${names.get(m.sender_id) ?? 'someone'}` })))
+    } catch {
+      setHistory([])
+    }
+  }
 
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : 'Something went wrong. Try again.')
 
@@ -220,6 +240,27 @@ export function GroupInfo({
               </li>
             ))}
           </ul>
+
+          <h2 className="section-title">History</h2>
+          <div className="settings-card">
+            <button type="button" className="btn btn-quiet" aria-expanded={showHistory} onClick={() => void openHistory()}>
+              {showHistory ? 'Hide group history' : 'Show group history'}
+            </button>
+            {showHistory && history === null && <p className="muted center">Loading…</p>}
+            {showHistory && history?.length === 0 && <p className="muted center">Nothing yet. Adds, removals, renames and people leaving will show here.</p>}
+            {showHistory && history && history.length > 0 && (
+              <ul className="history-list">
+                {history.map(({ m, who }) => (
+                  <li key={m.id}>
+                    <span>
+                      {who} {m.body}
+                    </span>
+                    <time dateTime={m.created_at}>{shortWhen(m.created_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <div className="settings-card">
             <button type="button" className="btn btn-quiet danger-btn" onClick={() => setSheet({ kind: 'leave' })}>

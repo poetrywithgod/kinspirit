@@ -10,6 +10,7 @@ import {
   ScreenSharePresets,
   Track,
   VideoPresets,
+  VideoPresets43,
   createLocalVideoTrack,
   type Participant,
   type RemoteTrack,
@@ -559,7 +560,7 @@ export async function toggleCamera() {
       const saver = dataSaver()
       await lp.setCameraEnabled(
         true,
-        { resolution: saver ? VideoPresets.h180.resolution : VideoPresets.h360.resolution, facingMode: 'user' },
+        { resolution: saver ? VideoPresets43.h180.resolution : VideoPresets43.h360.resolution, facingMode: 'user' },
         { videoEncoding: { maxBitrate: saver ? 70_000 : 150_000, maxFramerate: saver ? 10 : 15 }, simulcast: false },
       )
     }
@@ -913,7 +914,7 @@ export function stopRecording() {
     recording: false,
     recordingBy: '',
     recKind: '',
-    notice: k === 'screen' ? 'Screen recording saved to your Downloads.' : `Recording saved in your Audio tab as ${LABEL[recFormat]}.`,
+    notice: k === 'screen' ? 'Screen recording saved to your Downloads.' : `Recording saved in your Audio tab as ${LABEL[recFormat]}. There you can share it, send it to a chat or save it to your phone.`,
   })
   if (room && room.state === ConnectionState.Connected) announceRecording(false)
 }

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ApiError, listReceivedAudio, type AudioMessage } from '../api'
 import { downloadAudio, isGone, removeAudio, renameLocalAudio, useLibrary } from '../library'
 import type { AudioMeta } from '../localdb'
+import { audioAsMessage, canShareAudio, saveToDevice, shareToApp } from '../exportAudio'
+import { ForwardSheet } from './ForwardSheet'
 import { currentTrack, cycleRepeat, next, play, prev, seek, toggle, toggleShuffle, usePlayer } from '../player'
 import { fmtDur, fmtSize, shortWhen } from '../time'
 import { usePolling } from '../usePolling'
@@ -61,6 +63,8 @@ function NowPlaying() {
 
 type Sheet = { kind: 'menu' | 'rename' | 'delete'; item: AudioMeta } | null
 
+const failText = (e: unknown) => (e instanceof ApiError ? e.message : 'That did not work. Try again.')
+
 export function AudioTab() {
   const lib = useLibrary()
   const p = usePlayer()
@@ -71,6 +75,9 @@ export function AudioTab() {
   const [error, setError] = useState('')
   const [sheet, setSheet] = useState<Sheet>(null)
   const [name, setName] = useState('')
+  const [sendItem, setSendItem] = useState<AudioMeta | null>(null)
+  const [note, setNote] = useState('')
+  const [working, setWorking] = useState(false)
 
   usePolling(async () => {
     try {
@@ -176,6 +183,22 @@ export function AudioTab() {
         })}
       </ul>
 
+      {note && (
+        <p className="notice" role="status" onClick={() => setNote('')}>
+          {note}
+        </p>
+      )}
+      {sendItem && (
+        <ForwardSheet
+          message={audioAsMessage(sendItem)}
+          fromChat=""
+          onClose={() => setSendItem(null)}
+          onDone={(t) => {
+            setSendItem(null)
+            setNote(t.replace('Message', 'Audio'))
+          }}
+        />
+      )}
       {sheet && (
         <div className="sheet-wrap" onClick={() => setSheet(null)}>
           <div className="sheet" role="dialog" aria-label="Audio options" onClick={(e) => e.stopPropagation()}>
@@ -191,6 +214,48 @@ export function AudioTab() {
                   }}
                 >
                   Rename
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setSendItem(sheet.item)
+                    setSheet(null)
+                  }}
+                >
+                  Send to a chat…
+                </button>
+                {canShareAudio() && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    disabled={working}
+                    onClick={() => {
+                      setWorking(true)
+                      shareToApp(sheet.item)
+                        .then(() => setSheet(null))
+                        .catch((e: unknown) => {
+                          setNote(failText(e))
+                          setSheet(null)
+                        })
+                        .finally(() => setWorking(false))
+                    }}
+                  >
+                    Share to another app…
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="menu-item"
+                  disabled={working}
+                  onClick={() => {
+                    saveToDevice(sheet.item)
+                      .then(() => setNote('Saved to your phone’s Downloads.'))
+                      .catch((e: unknown) => setNote(failText(e)))
+                    setSheet(null)
+                  }}
+                >
+                  Save to my phone
                 </button>
                 <button type="button" className="menu-item danger" onClick={() => setSheet({ kind: 'delete', item: sheet.item })}>
                   Delete from this device

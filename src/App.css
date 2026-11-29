@@ -2363,17 +2363,21 @@ button.sender { padding: 0; border: 0; background: none; font: inherit; font-wei
 .mention-list button:active { background: var(--divider); }
 
 /* ---- call video ---- */
-.video-stage { flex: 1 1 0; min-height: 0; display: grid; gap: 6px; padding: 6px 12px; position: relative; }
+/* Every person's picture is the same shape (4:3) however many are on the call, so nobody's looks stretched or squashed. */
+.video-stage { flex: 1 1 0; min-height: 0; display: grid; gap: 6px; padding: 6px 12px; position: relative; align-content: start; overflow-y: auto; }
 .video-stage.n1 { grid-template-columns: 1fr; }
 .video-stage.n2, .video-stage.n3, .video-stage.n4 { grid-template-columns: 1fr 1fr; }
-.video-stage.n3 .video-tile:first-child { grid-column: 1 / -1; }
+.video-stage .video-tile { aspect-ratio: 4 / 3; width: 100%; }
+/* one-to-one: their picture fills the space */
+.video-stage.duo { align-content: stretch; overflow: hidden; }
+.video-stage.duo .video-tile:not(.self) { aspect-ratio: auto; height: 100%; }
 .video-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 16px; background: #000; }
 .video-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .video-tile video.mirror { transform: scaleX(-1); }
 .video-name { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 600 12px var(--font-body); }
 /* one-to-one: their picture fills the space, mine is a small picture in the corner */
 .video-stage.n2:has(.video-tile.self) { grid-template-columns: 1fr; }
-.video-tile.self { position: absolute; right: 18px; bottom: 14px; width: 28%; max-width: 120px; aspect-ratio: 3 / 4; z-index: 2; border: 2px solid rgba(255, 255, 255, 0.5); }
+.video-stage .video-tile.self { position: absolute; right: 18px; bottom: 14px; width: 28%; max-width: 120px; aspect-ratio: 3 / 4; z-index: 2; border: 2px solid rgba(255, 255, 255, 0.5); }
 .duo-state.compact { text-align: center; margin: 4px 0; }
 .ctl[aria-pressed="true"] svg { background: var(--primary); }
 
@@ -2422,3 +2426,39 @@ select.sheet-input { appearance: auto; }
 
 .slide-nav { display: flex; gap: 8px; justify-content: center; margin: 8px 0; }
 .slide-nav .btn { min-height: 44px; }
+
+/* ---- call: count, folding tools ---- */
+.call-head { flex: 1; }
+.call-count { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-pill); background: rgba(0, 0, 0, 0.32); border: 1px solid rgba(255, 255, 255, 0.12); color: #fff; font: 700 15px var(--font-body); }
+.call-count svg { width: 18px; height: 18px; }
+.call-bar-time { white-space: nowrap; }
+.dock-handle { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 32px; margin: -6px 0 6px; padding: 0; border: 0; background: none; color: inherit; font: 600 12px var(--font-body); opacity: 0.8; }
+.dock-handle svg { width: 20px; height: 20px; }
+.dock-chev { display: inline-grid; transition: transform 0.2s; }
+.dock-chev.up { transform: rotate(180deg); }
+.call-dock.folded { padding-top: 10px; padding-bottom: 10px; }
+.call-dock.folded .dock-handle { margin-bottom: 0; }
+.call-dock.folded .dock-main { margin-top: 6px; }
+
+/* ---- group history ---- */
+.history-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 40dvh; overflow-y: auto; }
+.history-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--divider); font-size: 14px; }
+.history-list li:last-child { border-bottom: 0; }
+.history-list time { flex: none; color: var(--text-muted); font-size: 12px; }
+
+/* ---- photos, videos and files: one tidy container ---- */
+.bubble.has-media { padding: 4px; width: min(calc(70vw + 8px), 308px); }
+.bubble.has-media > .sender { display: block; padding: 2px 8px 4px; }
+.bubble.has-media .media-wrap,
+.bubble.has-media .media-card { width: 100%; }
+.bubble.has-media .media-card { border-radius: 14px; max-height: 420px; background: rgba(0, 0, 0, 0.22); }
+.bubble.mine.has-media .media-card { border-bottom-right-radius: 4px; }
+.bubble.has-media:not(.mine) .media-card { border-bottom-left-radius: 4px; }
+.bubble.has-media .media-video { border-radius: 0; }
+.bubble.has-media .media-wrap > .file-sub { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble.has-media .bubble-meta,
+.bubble.has-media .reactions { padding: 0 8px 2px; }
+.bubble.has-media .file-card { min-width: 0; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.14); }
+.bubble.has-media:not(.mine) .file-card { background: rgba(0, 0, 0, 0.06); }
+.bubble.has-media .file-badge { border-radius: 10px; }
+.ws-page { z-index: 80; }

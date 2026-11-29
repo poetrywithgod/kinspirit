@@ -262,7 +262,7 @@ export type Message = {
   sender_id: string
   body: string
   created_at: string
-  kind?: 'text' | 'audio' | 'voice' | 'call' | 'image' | 'video' | 'file' | 'sticker'
+  kind?: 'text' | 'audio' | 'voice' | 'call' | 'image' | 'video' | 'file' | 'sticker' | 'system'
   duration?: number | null
   file_path?: string | null
   file_name?: string | null
@@ -455,6 +455,22 @@ export async function avatarsFor(ids: string[]): Promise<Map<string, string | nu
   ps.forEach((p) => out.set(p.id, p.avatar_url))
   clean.forEach((i) => !out.has(i) && out.set(i, null))
   return out
+}
+
+/** Usernames for some people, by id (also people who have since left a group). */
+export async function usernamesFor(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const clean = [...new Set(ids)].filter((i) => UUID_RE.test(i))
+  if (!clean.length) return out
+  const ps = await db.select<{ id: string; username: string }>(`profiles?id=in.(${clean.join(',')})&select=id,username`)
+  ps.forEach((p) => out.set(p.id, p.username))
+  return out
+}
+
+/** The group's history: who added, removed, promoted or renamed, and who left (newest first). */
+export async function groupHistory(cid: string): Promise<Message[]> {
+  if (!UUID_RE.test(cid)) return []
+  return db.select<Message>(`messages?conversation_id=eq.${cid}&kind=eq.system&order=created_at.desc&limit=100&select=${MESSAGE_COLUMNS}`)
 }
 
 /** Voice notes and audio files that others sent me recently, in any of my chats. */
@@ -651,3 +667,43 @@ export async function sendMeetingMessage(mid: string, msg: string): Promise<void
 }
 export const meetingMessagesSince = (mid: string, since?: string) =>
   db.rpc<MeetingMessage[]>('meeting_messages_since', { mid, since: since ?? null })
+
+
+// ---- workspaces (organisations with their own people, roles and channels) ----
+export type WorkspaceRow = { id: string; name: string; my_role: 'owner' | 'admin' | 'member'; members: number }
+export type WorkspaceMember = { id: string; username: string; avatar_url: string | null; role: 'owner' | 'admin' | 'member' }
+export type WorkspaceChannel = { id: string; title: string; kind: 'announcements' | 'general' | 'channel' }
+export type WorkspaceInfo = { id: string; name: string; my_role: 'owner' | 'admin' | 'member'; members: WorkspaceMember[]; channels: WorkspaceChannel[] }
+
+const WORKSPACE_ERRORS: [string, string][] = [
+  ['workspace name must', 'Give the workspace a name (up to 40 letters).'],
+  ['too many workspaces', 'You can create up to 5 workspaces.'],
+  ['workspace is full', 'This workspace is full (2,000 people).'],
+  ['owner cannot leave', 'The owner cannot leave. Delete the workspace instead.'],
+  ['channel name must', 'Give the channel a name (up to 30 letters).'],
+  ['too many channels', 'A workspace can have up to 20 channels.'],
+  ['not allowed', 'Only workspace admins can do that.'],
+]
+
+async function ws<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await db.rpc<T>(fn, args)
+  } catch (e) {
+    if (e instanceof ApiError) {
+      const hit = WORKSPACE_ERRORS.find(([k]) => e.raw.includes(k))
+      if (hit) throw new ApiError('workspace', hit[1], e.status, e.raw)
+    }
+    throw e
+  }
+}
+
+export const createWorkspace = (wname: string) => ws<string>('create_workspace', { wname })
+export const myWorkspaces = () => ws<WorkspaceRow[]>('my_workspaces', {})
+export const workspaceDetails = (wid: string) => ws<WorkspaceInfo>('workspace_details', { wid })
+export const addWorkspaceMembers = async (wid: string, member_ids: string[]) => void (await ws<unknown>('add_workspace_members', { wid, member_ids }))
+export const removeWorkspaceMember = async (wid: string, who: string) => void (await ws<unknown>('remove_workspace_member', { wid, who }))
+export const setWorkspaceRole = async (wid: string, who: string, make_admin: boolean) =>
+  void (await ws<unknown>('set_workspace_role', { wid, who, make_admin }))
+export const leaveWorkspace = async (wid: string) => void (await ws<unknown>('leave_workspace', { wid }))
+export const deleteWorkspace = async (wid: string) => void (await ws<unknown>('delete_workspace', { wid }))
+export const createWorkspaceChannel = (wid: string, cname: string) => ws<string>('create_workspace_channel', { wid, cname })

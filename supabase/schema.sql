@@ -193,11 +193,11 @@ alter table public.messages add column if not exists file_removed_at  timestampt
 -- while every NEW or EDITED message is still checked.
 alter table public.messages drop constraint if exists messages_kind_check;
 alter table public.messages add constraint messages_kind_check
-  check (kind in ('text', 'audio', 'voice', 'call', 'image', 'video', 'file', 'sticker')) not valid;
+  check (kind in ('text', 'audio', 'voice', 'call', 'image', 'video', 'file', 'sticker', 'system')) not valid;
 
 alter table public.messages drop constraint if exists messages_audio_check;
 alter table public.messages add constraint messages_audio_check
-  check (kind in ('text', 'call', 'sticker') or file_removed_at is not null
+  check (kind in ('text', 'call', 'sticker', 'system') or file_removed_at is not null
          or (file_path is not null and file_path like conversation_id::text || '/%')) not valid;
 
 create index if not exists messages_conversation_idx on public.messages (conversation_id, created_at desc);
@@ -509,7 +509,7 @@ as $$
          coalesce(lm.body, 'Group created'), lm.sender_id, lp.username,
          (select count(*)::integer from public.messages m
            where m.conversation_id = c.id and m.sender_id <> auth.uid() and m.deleted_at is null
-             and coalesce(m.call_status, '') <> 'cancelled' and m.created_at > me.last_read_at),
+             and m.kind <> 'system' and coalesce(m.call_status, '') <> 'cancelled' and m.created_at > me.last_read_at),
          -- someone wrote @my_username in a message I have not read yet (groups)
          (c.kind = 'group' and exists (
            select 1 from public.messages x
@@ -555,6 +555,23 @@ $$;
 
 -- 10. Groups -----------------------------------------------------------------------
 -- Up to 2000 people. Any member can add friends; admins can remove people, rename and promote.
+-- Group history: who added, removed, promoted or renamed, and who left. Written only by the functions below
+-- (kind 'system'), never by the app, so nobody can fake an entry. The app shows "You" or "@name" before the text.
+create or replace function public.group_note(cid uuid, actor uuid, note text)
+returns void language sql security definer set search_path = public as $$
+  insert into public.messages (conversation_id, sender_id, body, kind) values (cid, actor, left(note, 500), 'system');
+$$;
+create or replace function public.names_of(ids uuid[])
+returns text language sql stable security definer set search_path = public as $$
+  select case
+    when count(*) = 0 then ''
+    when count(*) <= 3 then string_agg('@' || username, ', ' order by username)
+    else (select string_agg('@' || x.username, ', ') from (select username from public.profiles where id = any(ids) order by username limit 3) x)
+         || ' and ' || (count(*) - 3)::text || ' others'
+  end
+  from public.profiles where id = any(ids);
+$$;
+
 create or replace function public.create_group(group_title text, member_ids uuid[])
 returns uuid
 language plpgsql
@@ -571,10 +588,14 @@ begin
   insert into public.conversations (kind, title, created_by) values ('group', t, me) returning id into cid;
   insert into public.conversation_members (conversation_id, user_id, role) values (cid, me, 'admin');
   insert into public.conversation_members (conversation_id, user_id)
-  select p.id from public.profiles p
+  select cid, p.id from public.profiles p
   where p.id = any (coalesce(member_ids, '{}'::uuid[])) and p.id <> me
   limit 1999
   on conflict do nothing;
+  perform public.group_note(cid, me, 'created this group' ||
+    case when exists (select 1 from public.conversation_members x where x.conversation_id = cid and x.user_id <> me)
+         then ' and added ' || public.names_of(array(select x.user_id from public.conversation_members x where x.conversation_id = cid and x.user_id <> me))
+         else '' end);
   return cid;
 end;
 $$;
@@ -600,7 +621,7 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare n integer;
+declare n integer; added uuid[];
 begin
   if auth.uid() is null or not public.is_member(cid) then raise exception 'not allowed'; end if;
   if not exists (select 1 from public.conversations c where c.id = cid and c.kind = 'group') then
@@ -613,11 +634,16 @@ begin
   end if;
   select count(*) into n from public.conversation_members x where x.conversation_id = cid;
   if n >= 2000 then raise exception 'this group is full'; end if;
-  insert into public.conversation_members (conversation_id, user_id)
-  select cid, p.id from public.profiles p
-  where p.id = any (coalesce(member_ids, '{}'::uuid[]))
-  limit (2000 - n)
-  on conflict do nothing;
+  with ins as (
+    insert into public.conversation_members (conversation_id, user_id)
+    select cid, p.id from public.profiles p
+    where p.id = any (coalesce(member_ids, '{}'::uuid[]))
+    limit (2000 - n)
+    on conflict do nothing
+    returning user_id
+  )
+  select coalesce(array_agg(user_id), '{}'::uuid[]) into added from ins;
+  if cardinality(added) > 0 then perform public.group_note(cid, auth.uid(), 'added ' || public.names_of(added)); end if;
 end;
 $$;
 
@@ -635,6 +661,7 @@ begin
   end if;
   if who = me then raise exception 'use leave instead'; end if;
   delete from public.conversation_members where conversation_id = cid and user_id = who;
+  if found then perform public.group_note(cid, me, 'removed ' || public.names_of(array[who])); end if;
 end;
 $$;
 
@@ -656,7 +683,11 @@ begin
   end if;
   update public.conversation_members
   set role = case when make_admin then 'admin' else 'member' end
-  where conversation_id = cid and user_id = who;
+  where conversation_id = cid and user_id = who and role is distinct from case when make_admin then 'admin' else 'member' end;
+  if found then
+    perform public.group_note(cid, me, case when make_admin then 'made ' || public.names_of(array[who]) || ' an admin'
+                                            else 'removed ' || public.names_of(array[who]) || ' as admin' end);
+  end if;
 end;
 $$;
 
@@ -673,7 +704,8 @@ begin
     raise exception 'only admins can rename the group';
   end if;
   if char_length(t) < 1 or char_length(t) > 60 then raise exception 'group name must be 1 to 60 characters'; end if;
-  update public.conversations set title = t where id = cid and kind = 'group';
+  update public.conversations set title = t where id = cid and kind = 'group' and title is distinct from t;
+  if found then perform public.group_note(cid, auth.uid(), 'renamed the group to "' || t || '"'); end if;
 end;
 $$;
 
@@ -686,6 +718,9 @@ set search_path = public
 as $$
 begin
   if not exists (select 1 from public.conversations c where c.id = cid and c.kind = 'group') then return; end if;
+  if exists (select 1 from public.conversation_members x where x.conversation_id = cid and x.user_id = auth.uid()) then
+    perform public.group_note(cid, auth.uid(), 'left');
+  end if;
   delete from public.conversation_members where conversation_id = cid and user_id = auth.uid();
   if not exists (select 1 from public.conversation_members x where x.conversation_id = cid) then
     delete from public.conversations where id = cid;
@@ -1108,6 +1143,7 @@ create or replace function public.notify_push()
 returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare cfg record;
 begin
+  if new.kind = 'system' then return new; end if;
   if new.kind = 'call' and coalesce(new.call_status, '') <> 'ringing' then return new; end if;
   -- No pings for the general group (too many people).
   if exists (select 1 from public.conversations where id = new.conversation_id and direct_key = 'general') then return new; end if;
@@ -1387,7 +1423,7 @@ $$;
 drop policy if exists "members send messages" on public.messages;
 create policy "members send messages"
   on public.messages for insert to authenticated
-  with check (sender_id = auth.uid() and public.can_send(conversation_id));
+  with check (sender_id = auth.uid() and kind <> 'system' and public.can_send(conversation_id));
 
 create or replace function public.group_rules(cid uuid)
 returns table (only_admins_send boolean, only_admins_add boolean, my_role text)
@@ -1610,6 +1646,190 @@ as $$
   order by x.created_at;
 $$;
 
+-- 15d. Workspaces ---------------------------------------------------------------------------------
+-- An organisation (church, school, team) with its own people, roles and channels. Every workspace starts
+-- with an Announcements channel (only admins post) and a General channel. Channels are ordinary group
+-- chats, so everything that works in a group works in a channel. Closed tables: the app uses the functions.
+create table if not exists public.workspaces (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (char_length(name) between 1 and 60),
+  created_by uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.workspace_members (
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  role         text not null default 'member' check (role in ('owner', 'admin', 'member')),
+  joined_at    timestamptz not null default now(),
+  primary key (workspace_id, user_id)
+);
+create index if not exists workspace_members_user_idx on public.workspace_members (user_id);
+create table if not exists public.workspace_channels (
+  workspace_id    uuid not null references public.workspaces (id) on delete cascade,
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  kind            text not null default 'channel' check (kind in ('announcements', 'general', 'channel')),
+  primary key (workspace_id, conversation_id)
+);
+alter table public.workspaces enable row level security;
+alter table public.workspace_members enable row level security;
+alter table public.workspace_channels enable row level security;
+
+-- My role in a workspace (null when I am not in it).
+create or replace function public.ws_role(wid uuid)
+returns text language sql security definer set search_path = public stable as $$
+  select role from public.workspace_members where workspace_id = wid and user_id = auth.uid();
+$$;
+
+-- Makes a channel (a group chat) holding everyone in the workspace; workspace admins are its admins.
+create or replace function public.ws_new_channel(wid uuid, ctitle text, ckind text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  insert into public.conversations (kind, title, created_by, only_admins_send)
+  values ('group', left(ctitle, 60), auth.uid(), ckind = 'announcements') returning id into cid;
+  insert into public.conversation_members (conversation_id, user_id, role)
+  select cid, wm.user_id, case when wm.role in ('owner', 'admin') then 'admin' else 'member' end
+  from public.workspace_members wm where wm.workspace_id = wid;
+  insert into public.workspace_channels (workspace_id, conversation_id, kind) values (wid, cid, ckind);
+  perform public.group_note(cid, auth.uid(), 'created this channel');
+  return cid;
+end;
+$$;
+
+create or replace function public.create_workspace(wname text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  t  text := btrim(coalesce(wname, ''));
+  wid uuid;
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  if char_length(t) < 1 or char_length(t) > 40 then raise exception 'workspace name must be 1 to 40 characters'; end if;
+  if (select count(*) from public.workspaces w where w.created_by = me) >= 5 then raise exception 'too many workspaces'; end if;
+  insert into public.workspaces (name, created_by) values (t, me) returning id into wid;
+  insert into public.workspace_members (workspace_id, user_id, role) values (wid, me, 'owner');
+  perform public.ws_new_channel(wid, t || ' · Announcements', 'announcements');
+  perform public.ws_new_channel(wid, t || ' · General', 'general');
+  return wid;
+end;
+$$;
+
+create or replace function public.my_workspaces()
+returns table (id uuid, name text, my_role text, members int)
+language sql security definer set search_path = public stable as $$
+  select w.id, w.name, m.role, (select count(*)::int from public.workspace_members x where x.workspace_id = w.id)
+  from public.workspaces w join public.workspace_members m on m.workspace_id = w.id and m.user_id = auth.uid()
+  order by w.name;
+$$;
+
+-- One workspace with its people and channels (members only).
+create or replace function public.workspace_details(wid uuid)
+returns jsonb language plpgsql security definer set search_path = public stable as $$
+begin
+  if public.ws_role(wid) is null then raise exception 'not allowed'; end if;
+  return (
+    select jsonb_build_object(
+      'id', w.id, 'name', w.name, 'my_role', public.ws_role(wid),
+      'members', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'username', p.username, 'avatar_url', p.avatar_url, 'role', wm.role)
+                        order by case wm.role when 'owner' then 0 when 'admin' then 1 else 2 end, p.username), '[]'::jsonb)
+                  from public.workspace_members wm join public.profiles p on p.id = wm.user_id where wm.workspace_id = w.id),
+      'channels', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'title', c.title, 'kind', wc.kind)
+                        order by case wc.kind when 'announcements' then 0 when 'general' then 1 else 2 end, c.title), '[]'::jsonb)
+                   from public.workspace_channels wc join public.conversations c on c.id = wc.conversation_id where wc.workspace_id = w.id)
+    ) from public.workspaces w where w.id = wid);
+end;
+$$;
+
+create or replace function public.add_workspace_members(wid uuid, member_ids uuid[])
+returns void language plpgsql security definer set search_path = public as $$
+declare added uuid[]; ch record;
+begin
+  if public.ws_role(wid) not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  if (select count(*) from public.workspace_members where workspace_id = wid) >= 2000 then raise exception 'workspace is full'; end if;
+  with ins as (
+    insert into public.workspace_members (workspace_id, user_id)
+    select wid, p.id from public.profiles p where p.id = any (coalesce(member_ids, '{}'::uuid[]))
+    limit 200
+    on conflict do nothing
+    returning user_id
+  )
+  select coalesce(array_agg(user_id), '{}'::uuid[]) into added from ins;
+  if cardinality(added) = 0 then return; end if;
+  for ch in select conversation_id from public.workspace_channels where workspace_id = wid loop
+    insert into public.conversation_members (conversation_id, user_id)
+    select ch.conversation_id, u from unnest(added) u on conflict do nothing;
+    perform public.group_note(ch.conversation_id, auth.uid(), 'added ' || public.names_of(added));
+  end loop;
+end;
+$$;
+
+create or replace function public.remove_workspace_member(wid uuid, who uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare mine text := public.ws_role(wid); theirs text; ch record;
+begin
+  if mine not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  select role into theirs from public.workspace_members where workspace_id = wid and user_id = who;
+  if theirs is null then return; end if;
+  if theirs = 'owner' or (theirs = 'admin' and mine <> 'owner') then raise exception 'not allowed'; end if;
+  delete from public.workspace_members where workspace_id = wid and user_id = who;
+  for ch in select conversation_id from public.workspace_channels where workspace_id = wid loop
+    delete from public.conversation_members where conversation_id = ch.conversation_id and user_id = who;
+    perform public.group_note(ch.conversation_id, auth.uid(), 'removed ' || public.names_of(array[who]));
+  end loop;
+end;
+$$;
+
+-- Owner only: make someone an admin of the workspace (and of all its channels), or take it back.
+create or replace function public.set_workspace_role(wid uuid, who uuid, make_admin boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare r text := case when make_admin then 'admin' else 'member' end;
+begin
+  if public.ws_role(wid) <> 'owner' then raise exception 'not allowed'; end if;
+  update public.workspace_members set role = r where workspace_id = wid and user_id = who and role <> 'owner' and role <> r;
+  if not found then return; end if;
+  update public.conversation_members set role = r
+  where user_id = who and conversation_id in (select conversation_id from public.workspace_channels where workspace_id = wid);
+  perform public.group_note(wc.conversation_id, auth.uid(),
+    case when make_admin then 'made ' || public.names_of(array[who]) || ' an admin' else 'removed ' || public.names_of(array[who]) || ' as admin' end)
+  from public.workspace_channels wc where wc.workspace_id = wid;
+end;
+$$;
+
+create or replace function public.leave_workspace(wid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare ch record;
+begin
+  if public.ws_role(wid) is null then return; end if;
+  if public.ws_role(wid) = 'owner' then raise exception 'the owner cannot leave'; end if;
+  for ch in select conversation_id from public.workspace_channels where workspace_id = wid loop
+    perform public.group_note(ch.conversation_id, auth.uid(), 'left');
+    delete from public.conversation_members where conversation_id = ch.conversation_id and user_id = auth.uid();
+  end loop;
+  delete from public.workspace_members where workspace_id = wid and user_id = auth.uid();
+end;
+$$;
+
+-- Owner only. The channels stay as ordinary group chats, so no conversation is lost.
+create or replace function public.delete_workspace(wid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if public.ws_role(wid) <> 'owner' then raise exception 'not allowed'; end if;
+  delete from public.workspaces where id = wid;
+end;
+$$;
+
+create or replace function public.create_workspace_channel(wid uuid, cname text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare t text := btrim(coalesce(cname, '')); wname text;
+begin
+  if public.ws_role(wid) not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  if char_length(t) < 1 or char_length(t) > 30 then raise exception 'channel name must be 1 to 30 characters'; end if;
+  if (select count(*) from public.workspace_channels where workspace_id = wid) >= 20 then raise exception 'too many channels'; end if;
+  select name into wname from public.workspaces where id = wid;
+  return public.ws_new_channel(wid, wname || ' · ' || t, 'channel');
+end;
+$$;
+
 -- 16. Function access (one place, for every function) -----------------------------------------
 -- Only signed-in users may run these.
 do $$
@@ -1632,7 +1852,9 @@ begin
     'match_phones(text[])', 'set_discoverable(boolean)', 'my_discoverable()',
     'mark_delivered()', 'chat_receipts(uuid)', 'profile_by_username(text)',
     'set_typing(uuid, boolean)', 'who_typing(uuid)', 'delete_my_account()',
-    'can_send(uuid)', 'group_rules(uuid)', 'set_group_rules(uuid, boolean, boolean)'
+    'can_send(uuid)', 'group_rules(uuid)', 'set_group_rules(uuid, boolean, boolean)',
+    'create_workspace(text)', 'my_workspaces()', 'workspace_details(uuid)', 'add_workspace_members(uuid, uuid[])', 'remove_workspace_member(uuid, uuid)',
+    'set_workspace_role(uuid, uuid, boolean)', 'leave_workspace(uuid)', 'delete_workspace(uuid)', 'create_workspace_channel(uuid, text)'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1651,4 +1873,8 @@ grant select, delete on public.push_subscriptions to service_role;
 revoke all on function public.is_blocked_between(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.touch_conversation()           from public, anon, authenticated;
 revoke all on function public.messages_guard()               from public, anon, authenticated;
+revoke all on function public.group_note(uuid, uuid, text)   from public, anon, authenticated;
+revoke all on function public.names_of(uuid[])               from public, anon, authenticated;
+revoke all on function public.ws_role(uuid)                  from public, anon, authenticated;
+revoke all on function public.ws_new_channel(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.notify_push()                  from public, anon, authenticated;

@@ -33,7 +33,7 @@ import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
 import { Avatar } from './Avatar'
 import { VideoTile } from './VideoTile'
-import { ChatIcon, CloseIcon, DotsIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon } from './icons'
+import { ChatIcon, CloseIcon, DotsIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon } from './icons'
 
 function useElapsed(since: number) {
   const [now, setNow] = useState(Date.now())
@@ -55,6 +55,23 @@ export function CallLayer() {
   const [addFilter, setAddFilter] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [presentSheet, setPresentSheet] = useState(false)
+  // The tools panel can fold away so more of the people (or videos) show. The choice is remembered.
+  const [dockOpen, setDockOpen] = useState(() => {
+    try {
+      return localStorage.getItem('kinspirit.dock') !== 'closed'
+    } catch {
+      return true
+    }
+  })
+  const toggleDock = () => {
+    const next = !dockOpen
+    setDockOpen(next)
+    try {
+      localStorage.setItem('kinspirit.dock', next ? 'open' : 'closed')
+    } catch {
+      /* not remembered */
+    }
+  }
   const picker = useRef<HTMLInputElement>(null)
   const [starting, setStarting] = useState<'audio' | 'screen'>('audio') // which Record button was pressed
   const hostLive = c.phase === 'live' && c.role === 'host'
@@ -102,7 +119,9 @@ export function CallLayer() {
       <button type="button" className="call-bar" onClick={() => showCall(true)}>
         <PhoneIcon />
         <span className="call-bar-title">{c.reconnecting ? 'Reconnecting…' : c.needsSound ? 'Tap to hear the call' : `In call · ${c.title}`}</span>
-        <span className="call-bar-time">{fmtDur(secs)}</span>
+        <span className="call-bar-time">
+          {c.people.length} {c.people.length === 1 ? 'person' : 'people'} · {fmtDur(secs)}
+        </span>
         {c.recording && <span className="rec-dot" aria-label="Recording" />}
       </button>
     )
@@ -139,6 +158,10 @@ export function CallLayer() {
             {c.locked && ' · Mics locked'}
           </p>
         </div>
+        <span className="call-count" role="status" aria-label={`${c.people.length} ${c.people.length === 1 ? 'person' : 'people'} in the call`}>
+          <PeopleIcon />
+          <b>{c.people.length}</b>
+        </span>
       </header>
 
       {c.recording && (
@@ -184,7 +207,7 @@ export function CallLayer() {
       )}
 
       {withVideo.length > 0 && (
-        <div className={`video-stage n${Math.min(withVideo.length, 4)}`} aria-label="Video">
+        <div className={`video-stage n${Math.min(withVideo.length, 4)}${c.direct ? ' duo' : ''}`} aria-label="Video">
           {withVideo.map((p) => {
             const t = videoTrackOf(p.id)
             return t ? <VideoTile key={p.id} track={t} name={p.me ? 'You' : `@${p.name}`} mirror={p.me} className={p.me && c.direct && withVideo.length > 1 ? 'self' : ''} /> : null
@@ -254,7 +277,14 @@ export function CallLayer() {
         <MeetingChatPanel title={c.title} messages={chat.messages} me={myId()} onSend={chat.send} onClose={() => setChatOpen(false)} />
       )}
 
-      <footer className="call-dock">
+      <footer className={`call-dock${dockOpen ? '' : ' folded'}`}>
+        <button type="button" className="dock-handle" aria-expanded={dockOpen} onClick={toggleDock}>
+          <span className={`dock-chev${dockOpen ? '' : ' up'}`} aria-hidden="true">
+            <DownIcon />
+          </span>
+          <span>{dockOpen ? 'Hide tools' : 'Show tools'}</span>
+        </button>
+        {dockOpen && (
         <div className="dock-grid">
           <button type="button" className="ctl" onClick={() => void cycleSpeaker()}>
             <SpeakerIcon />
@@ -336,6 +366,7 @@ export function CallLayer() {
             </>
           )}
         </div>
+        )}
         <div className="dock-main">
           <button
             type="button"
