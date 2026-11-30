@@ -17,7 +17,7 @@ export function Avatar({
       style={{ width: size, height: size, fontSize: size * 0.42 }}
       aria-hidden="true"
     >
-      {group ? <GroupIcon /> : src ? <img src={src} alt="" loading="lazy" /> : <span>{name.replace(/^@/, '').slice(0, 1).toUpperCase()}</span>}
+      {src ? <img src={src} alt="" loading="lazy" /> : group ? <GroupIcon /> : <span>{name.replace(/^@/, '').slice(0, 1).toUpperCase()}</span>}
     </span>
   )
 }
