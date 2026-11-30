@@ -492,12 +492,17 @@ $$;
 -- Newest first, with the last message and how many are unread.
 -- Groups appear as soon as they are created, even before the first message.
 -- Deleted messages show as "Message deleted", missed calls as such, files with an icon.
+-- Group description and photo; per-person pinned chats.
+alter table public.conversations add column if not exists description text;
+alter table public.conversations add column if not exists cover_url text;
+alter table public.conversation_members add column if not exists pinned_at timestamptz;
+
 drop function if exists public.my_conversations();
 create or replace function public.my_conversations()
 returns table (
   id uuid, kind text, title text, last_message_at timestamptz,
   other_id uuid, other_username text, other_avatar text,
-  last_body text, last_sender uuid, last_sender_name text, unread integer, mentioned boolean
+  last_body text, last_sender uuid, last_sender_name text, unread integer, mentioned boolean, pinned boolean
 )
 language sql
 security definer
@@ -505,7 +510,7 @@ set search_path = public
 stable
 as $$
   select c.id, c.kind, c.title, c.last_message_at,
-         o.user_id, p.username, p.avatar_url,
+         o.user_id, p.username, coalesce(p.avatar_url, c.cover_url),
          coalesce(lm.body, 'Group created'), lm.sender_id, lp.username,
          (select count(*)::integer from public.messages m
            where m.conversation_id = c.id and m.sender_id <> auth.uid() and m.deleted_at is null
@@ -515,7 +520,8 @@ as $$
            select 1 from public.messages x
            where x.conversation_id = c.id and x.sender_id <> auth.uid() and x.deleted_at is null
              and x.kind = 'text' and x.created_at > me.last_read_at
-             and x.body ~* ('(^|[^a-z0-9_])@' || (select pr.username from public.profiles pr where pr.id = auth.uid()) || '([^a-z0-9_]|$)')))
+             and x.body ~* ('(^|[^a-z0-9_])@' || (select pr.username from public.profiles pr where pr.id = auth.uid()) || '([^a-z0-9_]|$)'))),
+         (me.pinned_at is not null)
   from public.conversation_members me
   join public.conversations c on c.id = me.conversation_id
   left join lateral (
@@ -540,7 +546,7 @@ as $$
   left join public.profiles p on p.id = o.user_id
   left join public.profiles lp on lp.id = lm.sender_id
   where me.user_id = auth.uid() and (lm.sender_id is not null or c.kind = 'group')
-  order by c.last_message_at desc;
+  order by me.pinned_at desc nulls last, c.last_message_at desc;
 $$;
 
 create or replace function public.mark_read(cid uuid)
@@ -1907,6 +1913,294 @@ begin
 end;
 $$;
 
+-- 15f. Group description and photo, pinned messages, pinned chats ------------------------------------
+-- (The new columns on conversations and conversation_members are added just before my_conversations above.)
+create table if not exists public.pinned_messages (
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  message_id      uuid not null references public.messages (id) on delete cascade,
+  pinned_by       uuid references public.profiles (id) on delete set null,
+  pinned_at       timestamptz not null default now(),
+  primary key (conversation_id, message_id)
+);
+alter table public.pinned_messages enable row level security;
+
+-- A group's description and photo (members only).
+create or replace function public.group_info(cid uuid)
+returns table (description text, cover_url text, created_at timestamptz)
+language plpgsql security definer set search_path = public stable as $$
+begin
+  if auth.uid() is null or not public.is_member(cid) then raise exception 'not allowed'; end if;
+  return query select c.description, c.cover_url, c.created_at from public.conversations c where c.id = cid;
+end;
+$$;
+
+-- Admins only.
+create or replace function public.set_group_description(cid uuid, new_description text)
+returns void language plpgsql security definer set search_path = public as $$
+declare d text := nullif(btrim(coalesce(new_description, '')), '');
+begin
+  if not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  if d is not null and char_length(d) > 500 then raise exception 'description too long'; end if;
+  update public.conversations set description = d where id = cid and description is distinct from d;
+  if found then perform public.group_note(cid, auth.uid(), case when d is null then 'removed the group description' else 'changed the group description' end); end if;
+end;
+$$;
+
+-- Admins only. The photo is uploaded to the public avatars bucket first; only such addresses are accepted.
+create or replace function public.set_group_cover(cid uuid, new_url text)
+returns void language plpgsql security definer set search_path = public as $$
+declare u text := nullif(btrim(coalesce(new_url, '')), '');
+begin
+  if not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  if u is not null and (char_length(u) > 500 or u !~ '^https://[A-Za-z0-9.-]+/storage/v1/object/public/avatars/') then raise exception 'bad photo address'; end if;
+  update public.conversations set cover_url = u where id = cid and cover_url is distinct from u;
+  if found then perform public.group_note(cid, auth.uid(), case when u is null then 'removed the group photo' else 'changed the group photo' end); end if;
+end;
+$$;
+
+-- Pin a chat to the top of my list (up to 3). Only I see it.
+create or replace function public.pin_chat(cid uuid, pin boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.is_member(cid) then raise exception 'not allowed'; end if;
+  if pin and (select count(*) from public.conversation_members where user_id = auth.uid() and pinned_at is not null and conversation_id <> cid) >= 3 then
+    raise exception 'too many pinned chats';
+  end if;
+  update public.conversation_members set pinned_at = case when pin then now() else null end
+  where conversation_id = cid and user_id = auth.uid();
+end;
+$$;
+
+-- Pin a message to the top of its chat (up to 3; the oldest pin makes room). In groups only admins pin.
+create or replace function public.pin_message(mid uuid, pin boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare cid uuid; k text; ck text;
+begin
+  select m.conversation_id, m.kind into cid, k from public.messages m where m.id = mid and m.deleted_at is null;
+  if cid is null or auth.uid() is null or not public.is_member(cid) then raise exception 'not allowed'; end if;
+  select c.kind into ck from public.conversations c where c.id = cid;
+  if ck = 'group' and not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  if not pin then
+    delete from public.pinned_messages where message_id = mid;
+    return;
+  end if;
+  if k in ('system', 'call') then raise exception 'cannot pin that'; end if;
+  insert into public.pinned_messages (conversation_id, message_id, pinned_by) values (cid, mid, auth.uid())
+  on conflict (conversation_id, message_id) do update set pinned_at = now(), pinned_by = auth.uid();
+  delete from public.pinned_messages p where p.conversation_id = cid and p.message_id in (
+    select message_id from public.pinned_messages where conversation_id = cid order by pinned_at desc offset 3);
+  if ck = 'group' then perform public.group_note(cid, auth.uid(), 'pinned a message'); end if;
+end;
+$$;
+
+-- The messages pinned in a chat, newest pin first.
+create or replace function public.pinned_messages_for(cid uuid)
+returns setof public.messages
+language sql security definer set search_path = public stable as $$
+  select m.* from public.pinned_messages p join public.messages m on m.id = p.message_id
+  where p.conversation_id = cid and m.deleted_at is null and public.is_member(cid)
+  order by p.pinned_at desc;
+$$;
+
+-- 15g. Communities and their sub-groups ---------------------------------------------------------------
+-- A community is a home for several related groups (a church with its youth, choir and prayer groups).
+-- It always has an Announcements group (only admins post) that every community member is in. Other
+-- sub-groups are opt-in: members see the list and join the ones they want. Closed tables: the app uses
+-- the functions below.
+create table if not exists public.communities (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (char_length(name) between 1 and 60),
+  description text check (description is null or char_length(description) <= 500),
+  created_by  uuid not null references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.community_members (
+  community_id uuid not null references public.communities (id) on delete cascade,
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  role         text not null default 'member' check (role in ('owner', 'admin', 'member')),
+  joined_at    timestamptz not null default now(),
+  primary key (community_id, user_id)
+);
+create index if not exists community_members_user_idx on public.community_members (user_id);
+create table if not exists public.community_groups (
+  community_id    uuid not null references public.communities (id) on delete cascade,
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  kind            text not null default 'group' check (kind in ('announcements', 'group')),
+  primary key (community_id, conversation_id)
+);
+alter table public.communities enable row level security;
+alter table public.community_members enable row level security;
+alter table public.community_groups enable row level security;
+
+create or replace function public.comm_role(cid uuid)
+returns text language sql security definer set search_path = public stable as $$
+  select role from public.community_members where community_id = cid and user_id = auth.uid();
+$$;
+
+create or replace function public.create_community(cname text, cdesc text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  t  text := btrim(coalesce(cname, ''));
+  d  text := nullif(btrim(coalesce(cdesc, '')), '');
+  cid uuid; gid uuid;
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  if char_length(t) < 1 or char_length(t) > 60 then raise exception 'community name must be 1 to 60 characters'; end if;
+  if d is not null and char_length(d) > 500 then raise exception 'description too long'; end if;
+  if (select count(*) from public.communities c where c.created_by = me) >= 5 then raise exception 'too many communities'; end if;
+  insert into public.communities (name, description, created_by) values (t, d, me) returning id into cid;
+  insert into public.community_members (community_id, user_id, role) values (cid, me, 'owner');
+  insert into public.conversations (kind, title, created_by, only_admins_send)
+  values ('group', left(t || ' · Announcements', 60), me, true) returning id into gid;
+  insert into public.conversation_members (conversation_id, user_id, role) values (gid, me, 'admin');
+  insert into public.community_groups (community_id, conversation_id, kind) values (cid, gid, 'announcements');
+  perform public.group_note(gid, me, 'created this community');
+  return cid;
+end;
+$$;
+
+create or replace function public.my_communities()
+returns table (id uuid, name text, description text, my_role text, members int, groups int)
+language sql security definer set search_path = public stable as $$
+  select c.id, c.name, c.description, m.role,
+         (select count(*)::int from public.community_members x where x.community_id = c.id),
+         (select count(*)::int from public.community_groups g where g.community_id = c.id)
+  from public.communities c join public.community_members m on m.community_id = c.id and m.user_id = auth.uid()
+  order by c.name;
+$$;
+
+-- One community with its people and groups (members only). Each group says whether I am in it.
+create or replace function public.community_details(cid uuid)
+returns jsonb language plpgsql security definer set search_path = public stable as $$
+begin
+  if public.comm_role(cid) is null then raise exception 'not allowed'; end if;
+  return (
+    select jsonb_build_object(
+      'id', c.id, 'name', c.name, 'description', c.description, 'my_role', public.comm_role(cid),
+      'members', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'username', p.username, 'avatar_url', p.avatar_url, 'role', cm.role)
+                        order by case cm.role when 'owner' then 0 when 'admin' then 1 else 2 end, p.username), '[]'::jsonb)
+                  from public.community_members cm join public.profiles p on p.id = cm.user_id where cm.community_id = c.id),
+      'groups', (select coalesce(jsonb_agg(jsonb_build_object(
+                        'id', v.id, 'title', v.title, 'kind', v.kind, 'cover_url', v.cover_url, 'members', v.members, 'joined', v.joined)
+                        order by case v.kind when 'announcements' then 0 else 1 end, v.title), '[]'::jsonb)
+                 from (select g.conversation_id as id, cv.title, g.kind, cv.cover_url,
+                              (select count(*)::int from public.conversation_members x where x.conversation_id = g.conversation_id) as members,
+                              exists (select 1 from public.conversation_members x where x.conversation_id = g.conversation_id and x.user_id = auth.uid()) as joined
+                       from public.community_groups g join public.conversations cv on cv.id = g.conversation_id
+                       where g.community_id = c.id) v)
+    ) from public.communities c where c.id = cid);
+end;
+$$;
+
+create or replace function public.add_community_members(cid uuid, member_ids uuid[])
+returns void language plpgsql security definer set search_path = public as $$
+declare added uuid[]; gid uuid;
+begin
+  if public.comm_role(cid) not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  if (select count(*) from public.community_members where community_id = cid) >= 2000 then raise exception 'community is full'; end if;
+  with ins as (
+    insert into public.community_members (community_id, user_id)
+    select cid, p.id from public.profiles p where p.id = any (coalesce(member_ids, '{}'::uuid[]))
+    limit 200
+    on conflict do nothing
+    returning user_id
+  )
+  select coalesce(array_agg(user_id), '{}'::uuid[]) into added from ins;
+  if cardinality(added) = 0 then return; end if;
+  select conversation_id into gid from public.community_groups where community_id = cid and kind = 'announcements';
+  insert into public.conversation_members (conversation_id, user_id)
+  select gid, u from unnest(added) u on conflict do nothing;
+  perform public.group_note(gid, auth.uid(), 'added ' || public.names_of(added));
+end;
+$$;
+
+create or replace function public.remove_community_member(cid uuid, who uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare mine text := public.comm_role(cid); theirs text; gid uuid;
+begin
+  if mine not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  select role into theirs from public.community_members where community_id = cid and user_id = who;
+  if theirs is null then return; end if;
+  if theirs = 'owner' or (theirs = 'admin' and mine <> 'owner') then raise exception 'not allowed'; end if;
+  delete from public.community_members where community_id = cid and user_id = who;
+  select conversation_id into gid from public.community_groups where community_id = cid and kind = 'announcements';
+  perform public.group_note(gid, auth.uid(), 'removed ' || public.names_of(array[who]));
+  delete from public.conversation_members
+  where user_id = who and conversation_id in (select conversation_id from public.community_groups where community_id = cid);
+end;
+$$;
+
+-- Owner only: make someone an admin of the community (and of its groups they are in), or take it back.
+create or replace function public.set_community_role(cid uuid, who uuid, make_admin boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare r text := case when make_admin then 'admin' else 'member' end; gid uuid;
+begin
+  if public.comm_role(cid) <> 'owner' then raise exception 'not allowed'; end if;
+  update public.community_members set role = r where community_id = cid and user_id = who and role <> 'owner' and role <> r;
+  if not found then return; end if;
+  update public.conversation_members set role = r
+  where user_id = who and conversation_id in (select conversation_id from public.community_groups where community_id = cid);
+  select conversation_id into gid from public.community_groups where community_id = cid and kind = 'announcements';
+  perform public.group_note(gid, auth.uid(),
+    case when make_admin then 'made ' || public.names_of(array[who]) || ' an admin' else 'removed ' || public.names_of(array[who]) || ' as admin' end);
+end;
+$$;
+
+create or replace function public.leave_community(cid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  if public.comm_role(cid) is null then return; end if;
+  if public.comm_role(cid) = 'owner' then raise exception 'the owner cannot leave'; end if;
+  select conversation_id into gid from public.community_groups where community_id = cid and kind = 'announcements';
+  perform public.group_note(gid, auth.uid(), 'left');
+  delete from public.conversation_members
+  where user_id = auth.uid() and conversation_id in (select conversation_id from public.community_groups where community_id = cid);
+  delete from public.community_members where community_id = cid and user_id = auth.uid();
+end;
+$$;
+
+-- Owner only. The groups stay as ordinary group chats, so no conversation is lost.
+create or replace function public.delete_community(cid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if public.comm_role(cid) <> 'owner' then raise exception 'not allowed'; end if;
+  delete from public.communities where id = cid;
+end;
+$$;
+
+-- Community admins add a sub-group. They are its first admin; other members join it themselves.
+create or replace function public.create_community_group(cid uuid, gname text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare t text := btrim(coalesce(gname, '')); cname text; gid uuid;
+begin
+  if public.comm_role(cid) not in ('owner', 'admin') then raise exception 'not allowed'; end if;
+  if char_length(t) < 1 or char_length(t) > 30 then raise exception 'group name must be 1 to 30 characters'; end if;
+  if (select count(*) from public.community_groups where community_id = cid) >= 31 then raise exception 'too many groups'; end if;
+  select name into cname from public.communities where id = cid;
+  insert into public.conversations (kind, title, created_by) values ('group', left(cname || ' · ' || t, 60), auth.uid()) returning id into gid;
+  insert into public.conversation_members (conversation_id, user_id, role) values (gid, auth.uid(), 'admin');
+  insert into public.community_groups (community_id, conversation_id, kind) values (cid, gid, 'group');
+  perform public.group_note(gid, auth.uid(), 'created this group');
+  return gid;
+end;
+$$;
+
+-- Any community member may join any sub-group of their community.
+create or replace function public.join_community_group(cid uuid, gid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if public.comm_role(cid) is null then raise exception 'not allowed'; end if;
+  if not exists (select 1 from public.community_groups where community_id = cid and conversation_id = gid) then raise exception 'not allowed'; end if;
+  if exists (select 1 from public.conversation_members where conversation_id = gid and user_id = auth.uid()) then return; end if;
+  if (select count(*) from public.conversation_members where conversation_id = gid) >= 2000 then raise exception 'group is full'; end if;
+  insert into public.conversation_members (conversation_id, user_id, role)
+  values (gid, auth.uid(), case when public.comm_role(cid) in ('owner', 'admin') then 'admin' else 'member' end);
+  perform public.group_note(gid, auth.uid(), 'joined');
+end;
+$$;
+
 -- 16. Function access (one place, for every function) -----------------------------------------
 -- Only signed-in users may run these.
 do $$
@@ -1932,7 +2226,10 @@ begin
     'can_send(uuid)', 'group_rules(uuid)', 'set_group_rules(uuid, boolean, boolean)',
     'create_workspace(text)', 'my_workspaces()', 'workspace_details(uuid)', 'add_workspace_members(uuid, uuid[])', 'remove_workspace_member(uuid, uuid)',
     'set_workspace_role(uuid, uuid, boolean)', 'leave_workspace(uuid)', 'delete_workspace(uuid)', 'create_workspace_channel(uuid, text)',
-    'group_invite_get(uuid)', 'group_invite_make(uuid, boolean)', 'group_invite_off(uuid)', 'group_invite_preview(text)', 'join_group_by_code(text)'
+    'group_info(uuid)', 'set_group_description(uuid, text)', 'set_group_cover(uuid, text)', 'pin_chat(uuid, boolean)', 'pin_message(uuid, boolean)', 'pinned_messages_for(uuid)',
+    'group_invite_get(uuid)', 'group_invite_make(uuid, boolean)', 'group_invite_off(uuid)', 'group_invite_preview(text)', 'join_group_by_code(text)',
+    'create_community(text, text)', 'my_communities()', 'community_details(uuid)', 'add_community_members(uuid, uuid[])', 'remove_community_member(uuid, uuid)',
+    'set_community_role(uuid, uuid, boolean)', 'leave_community(uuid)', 'delete_community(uuid)', 'create_community_group(uuid, text)', 'join_community_group(uuid, uuid)'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1954,6 +2251,7 @@ revoke all on function public.messages_guard()               from public, anon, 
 revoke all on function public.group_note(uuid, uuid, text)   from public, anon, authenticated;
 revoke all on function public.names_of(uuid[])               from public, anon, authenticated;
 revoke all on function public.ws_role(uuid)                  from public, anon, authenticated;
+revoke all on function public.comm_role(uuid)                from public, anon, authenticated;
 revoke all on function public.is_group_admin(uuid)           from public, anon, authenticated;
 revoke all on function public.ws_new_channel(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.notify_push()                  from public, anon, authenticated;

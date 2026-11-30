@@ -254,6 +254,7 @@ export type Conversation = {
   last_sender_name: string | null
   unread: number
   mentioned?: boolean // someone wrote @me in an unread message
+  pinned?: boolean // I pinned this chat to the top
 }
 
 export type Message = {
@@ -716,6 +717,10 @@ const LINK_ERRORS: [string, string][] = [
   ['no_link_general', 'This group cannot have an invite link. People ask to join it instead.'],
   ['invalid_link', 'This invite link is not valid any more. Ask for a new one.'],
   ['group is full', 'This group is full (2,000 people).'],
+  ['too many pinned chats', 'You can pin up to 3 chats. Unpin one first.'],
+  ['description too long', 'The description can be up to 500 letters.'],
+  ['bad photo address', 'That photo could not be used.'],
+  ['cannot pin that', 'That message cannot be pinned.'],
   ['not allowed', 'Only group admins can do that.'],
 ]
 
@@ -737,3 +742,77 @@ export const groupInviteOff = async (cid: string) => void (await linkCall<unknow
 export const groupInvitePreview = async (link_code: string): Promise<GroupPreview | null> =>
   (await linkCall<GroupPreview[]>('group_invite_preview', { link_code }))[0] ?? null
 export const joinGroupByCode = (link_code: string) => linkCall<string>('join_group_by_code', { link_code })
+
+
+// ---- group description and photo, pinned messages, pinned chats ----
+export type GroupDetails = { description: string | null; cover_url: string | null; created_at: string }
+
+export const groupInfo = async (cid: string): Promise<GroupDetails | null> => (await linkCall<GroupDetails[]>('group_info', { cid }))[0] ?? null
+export const setGroupDescription = async (cid: string, new_description: string) =>
+  void (await linkCall<unknown>('set_group_description', { cid, new_description }))
+
+/** Sets (or, with null, removes) the group's cover photo. `photo` is a cropped picture from the cropper. */
+export async function setGroupCover(cid: string, photo: string | null): Promise<string | null> {
+  let url: string | null = null
+  if (photo) {
+    const s = currentSession()
+    if (!s) throw new ApiError('no_session', 'Please log in again.')
+    url = await storage.uploadGroupCover(s.user.id, cid, await (await fetch(photo)).blob())
+  }
+  await linkCall<unknown>('set_group_cover', { cid, new_url: url })
+  return url
+}
+
+export const pinChat = async (cid: string, pin: boolean) => void (await linkCall<unknown>('pin_chat', { cid, pin }))
+export const pinMessage = async (mid: string, pin: boolean) => void (await linkCall<unknown>('pin_message', { mid, pin }))
+export const pinnedMessages = (cid: string) => linkCall<Message[]>('pinned_messages_for', { cid })
+
+// ---- communities and their sub-groups ----
+export type CommunityRow = { id: string; name: string; description: string | null; my_role: 'owner' | 'admin' | 'member'; members: number; groups: number }
+export type CommunityGroup = { id: string; title: string; kind: 'announcements' | 'group'; cover_url: string | null; members: number; joined: boolean }
+export type CommunityInfo = {
+  id: string
+  name: string
+  description: string | null
+  my_role: 'owner' | 'admin' | 'member'
+  members: WorkspaceMember[]
+  groups: CommunityGroup[]
+}
+
+const COMMUNITY_ERRORS: [string, string][] = [
+  ['community name must', 'Give the community a name (up to 60 letters).'],
+  ['description too long', 'The description can be up to 500 letters.'],
+  ['too many communities', 'You can create up to 5 communities.'],
+  ['community is full', 'This community is full (2,000 people).'],
+  ['the owner cannot leave', 'The owner cannot leave. Delete the community instead.'],
+  ['group name must', 'Give the group a name (up to 30 letters).'],
+  ['too many groups', 'A community can have up to 30 groups.'],
+  ['group is full', 'That group is full.'],
+  ['not allowed', 'Only community admins can do that.'],
+]
+
+async function comm<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await db.rpc<T>(fn, args)
+  } catch (e) {
+    if (e instanceof ApiError) {
+      const hit = COMMUNITY_ERRORS.find(([k]) => e.raw.includes(k))
+      if (hit) throw new ApiError('community', hit[1], e.status, e.raw)
+    }
+    throw e
+  }
+}
+
+export const createCommunity = (cname: string, cdesc: string) => comm<string>('create_community', { cname, cdesc })
+export const myCommunities = () => comm<CommunityRow[]>('my_communities', {})
+export const communityDetails = (cid: string) => comm<CommunityInfo>('community_details', { cid })
+export const addCommunityMembers = async (cid: string, member_ids: string[]) => void (await comm<unknown>('add_community_members', { cid, member_ids }))
+export const removeCommunityMember = async (cid: string, who: string) => void (await comm<unknown>('remove_community_member', { cid, who }))
+export const setCommunityRole = async (cid: string, who: string, make_admin: boolean) => void (await comm<unknown>('set_community_role', { cid, who, make_admin }))
+export const leaveCommunity = async (cid: string) => void (await comm<unknown>('leave_community', { cid }))
+export const deleteCommunity = async (cid: string) => void (await comm<unknown>('delete_community', { cid }))
+export const createCommunityGroup = (cid: string, gname: string) => comm<string>('create_community_group', { cid, gname })
+export const joinCommunityGroup = async (cid: string, gid: string) => void (await comm<unknown>('join_community_group', { cid, gid }))
+
+/** A community group's title without the community's name in front ("Grace · Youth" shows as "Youth"). */
+export const groupShortName = (title: string): string => (title.includes(' · ') ? title.split(' · ').slice(1).join(' · ') : title)

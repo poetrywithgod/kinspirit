@@ -6,7 +6,7 @@ import { Lightbox } from './Lightbox'
 import { MediaBubble } from './MediaBubble'
 import { ProfileView } from './ProfileView'
 import { ReportSheet } from './ReportSheet'
-import { QUICK_REACTIONS, STICKERS } from '../stickers'
+import { QUICK_REACTIONS, STICKER_GROUPS } from '../stickers'
 import { chatReceipts, listReactions, reactTo, usernamesFor, type Reaction, type Receipts } from '../api'
 import { TicksIcon } from './icons'
 import { useBlocks } from '../blocks'
@@ -16,7 +16,8 @@ import { syncIncomingMedia } from '../mediaSync'
 import { currentTrack, play, toggle, usePlayer } from '../player'
 import { fmtSize } from '../time'
 import { MiniPlayer } from './MiniPlayer'
-import { callStatus } from '../api'
+import { callStatus, pinMessage, pinnedMessages } from '../api'
+import { previewOf } from '../forwardMedia'
 import { joinCall, showCall, startCall, useCall } from '../call'
 import { VoiceBubble } from './VoiceBubble'
 import { encodeWave } from '../wave'
@@ -29,7 +30,7 @@ import { clock, fmtDur } from '../time'
 import { usePolling } from '../usePolling'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
-import { FileIcon, ImageIcon, BackIcon, ChevronDownIcon, ClipIcon, CloseIcon, CopyIcon, EditIcon, MicIcon, PhoneIcon, ReplyIcon, TrashIcon, DownloadIcon, MusicIcon, PauseIcon, PlayIcon, SendIcon, ForwardIcon, SearchIcon } from './icons'
+import { FileIcon, ImageIcon, BackIcon, ChevronDownIcon, ClipIcon, CloseIcon, CopyIcon, EditIcon, MicIcon, PhoneIcon, ReplyIcon, TrashIcon, DownloadIcon, MusicIcon, PauseIcon, PlayIcon, SendIcon, ForwardIcon, SearchIcon, PinIcon } from './icons'
 import { ForwardSheet } from './ForwardSheet'
 import { canForward } from '../forwardMedia'
 import { ChatSearch } from './ChatSearch'
@@ -104,12 +105,14 @@ export function ChatView({
   chat,
   onBack,
   onRenamed,
+  onPhoto,
   shared,
   onSharedUsed,
 }: {
   chat: ChatTarget
   onBack: () => void
   onRenamed: (title: string) => void
+  onPhoto?: (url: string | null) => void
   shared?: File[] | null
   onSharedUsed?: () => void
 }) {
@@ -154,6 +157,7 @@ export function ChatView({
   const [reactions, setReactions] = useState<Reaction[]>([])
   const [receipts, setReceipts] = useState<Receipts | null>(null)
   const [stickers, setStickers] = useState(false)
+  const [stickerTab, setStickerTab] = useState('smileys')
   const { isBlocked } = useBlocks()
   const iBlocked = !isGroup && isBlocked(chat.userId)
   const [people, setPeople] = useState<Map<string, Person>>(new Map())
@@ -246,6 +250,27 @@ export function ChatView({
     }
   }, 5000)
 
+  // Pinned messages: a banner under the header shows them one at a time.
+  const [pins, setPins] = useState<Message[]>([])
+  const [pinIdx, setPinIdx] = useState(0)
+  const loadPins = async () => {
+    try {
+      const rows = await pinnedMessages(chat.id)
+      setPins((cur) => (JSON.stringify(cur.map((x) => x.id)) === JSON.stringify(rows.map((x) => x.id)) ? cur : rows))
+      setPinIdx((i) => (i >= rows.length ? 0 : i))
+    } catch {
+      /* pins not set up yet */
+    }
+  }
+  usePolling(loadPins, 20000)
+  const togglePinned = async (m: Message) => {
+    try {
+      await pinMessage(m.id, !pins.some((p) => p.id === m.id))
+      await loadPins()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not pin that message.')
+    }
+  }
   // Group rules: in an announcement-style group only admins can write.
   usePolling(async () => {
     if (!isGroup) return
@@ -791,6 +816,7 @@ export function ChatView({
         chat={chat}
         onBack={() => setInfo(false)}
         onLeft={onBack}
+        onPhoto={onPhoto}
         onRenamed={(t) => {
           onRenamed(t)
         }}
@@ -806,7 +832,7 @@ export function ChatView({
         </button>
         {isGroup ? (
           <button type="button" className="chat-title-btn" aria-label="Group info" onClick={() => setInfo(true)}>
-            <Avatar src={null} name={chat.name} size={40} group />
+            <Avatar src={chat.avatar} name={chat.name} size={40} group />
             <span className="chat-name">{chat.name}</span>
           </button>
         ) : (
@@ -846,6 +872,32 @@ export function ChatView({
             <PhoneIcon /> Call in progress · {callInfo.count} in call · Join
           </button>
         )
+      )}
+
+      {pins.length > 0 && pins[pinIdx] && (
+        <div className="pin-banner">
+          <button
+            type="button"
+            className="pin-banner-main"
+            aria-label="Go to pinned message"
+            onClick={() => {
+              void openResult(pins[pinIdx])
+              setPinIdx((i) => (i + 1) % pins.length)
+            }}
+          >
+            <span className="pin-banner-title">
+              <PinIcon /> Pinned{pins.length > 1 ? ` ${pinIdx + 1}/${pins.length}` : ''}
+            </span>
+            <span className="pin-banner-text">
+              {who(pins[pinIdx].sender_id)}: {previewOf(pins[pinIdx])}
+            </span>
+          </button>
+          {(!isGroup || amAdmin) && (
+            <button type="button" className="icon-btn" aria-label="Unpin message" onClick={() => void togglePinned(pins[pinIdx])}>
+              ×
+            </button>
+          )}
+        </div>
       )}
 
       <MiniPlayer />
@@ -1209,6 +1261,18 @@ export function ChatView({
                 <EditIcon /> Edit
               </button>
             )}
+            {!menu.deleted_at && menu.kind !== 'call' && menu.kind !== 'system' && (!isGroup || amAdmin) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  void togglePinned(menu)
+                  setMenu(null)
+                }}
+              >
+                {pins.some((p) => p.id === menu.id) ? 'Unpin' : 'Pin'}
+              </button>
+            )}
             {menu.sender_id !== me && menu.kind !== 'call' && (
               <button
                 type="button"
@@ -1258,12 +1322,21 @@ export function ChatView({
       )}
 
       {stickers && !iBlocked && !rec && (
-        <div className="sticker-panel" role="group" aria-label="Stickers">
-          {STICKERS.map((e) => (
-            <button key={e} type="button" onClick={() => sendSticker(e)}>
-              {e}
-            </button>
-          ))}
+        <div className="sticker-wrap">
+          <div className="sticker-tabs" role="tablist" aria-label="Emoji groups">
+            {STICKER_GROUPS.map((g) => (
+              <button key={g.id} type="button" role="tab" aria-selected={stickerTab === g.id} aria-label={g.label} className={stickerTab === g.id ? 'on' : ''} onClick={() => setStickerTab(g.id)}>
+                {g.icon}
+              </button>
+            ))}
+          </div>
+          <div className="sticker-panel" role="group" aria-label="Stickers">
+            {(STICKER_GROUPS.find((g) => g.id === stickerTab) ?? STICKER_GROUPS[0]).items.map((e) => (
+              <button key={e} type="button" onClick={() => sendSticker(e)}>
+                {e}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {iBlocked ? (

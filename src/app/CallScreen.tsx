@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { hueOf } from '../hue'
 import { PatternLayer } from '../PatternLayer'
 import {
   clearCallError,
@@ -249,24 +250,28 @@ export function CallLayer() {
       ) : (
         <ul className="people">
           {c.people.map((p) => (
-            <li key={p.id} className={`person-row${p.speaking ? ' speaking' : ''}`}>
-              <Avatar src={p.avatar} name={p.name} size={46} />
-              <span className="row-main">
-                <span className="row-name">
-                  @{p.name}
-                  {p.me ? ' (you)' : ''}
-                </span>
-                {p.host && <span className="role small">Host</span>}
-                {p.away && <span className="role small">In another app</span>}
-              </span>
-              <span className={`mic-state${p.muted ? ' off' : ''}`} aria-label={p.muted ? 'Muted' : 'Mic on'}>
+            <li key={p.id} className={`person-card${p.speaking ? ' speaking' : ''}${p.muted ? ' muted' : ''}`} style={{ '--hue': String(hueOf(p.name)) } as import('react').CSSProperties}>
+              <span className={`mic-badge${p.muted ? ' off' : ''}`} aria-label={p.muted ? 'Muted' : 'Mic on'}>
                 {p.muted ? <MicOffIcon /> : <MicIcon />}
               </span>
               {isHost && !p.me && (
-                <button type="button" className="icon-btn" aria-label={`Options for ${p.name}`} onClick={() => setMenu(p)}>
+                <button type="button" className="card-more" aria-label={`Options for ${p.name}`} onClick={() => setMenu(p)}>
                   <DotsIcon />
                 </button>
               )}
+              <span className="card-avatar">
+                <span className="card-ring" aria-hidden="true" />
+                <Avatar src={p.avatar} name={p.name} size={68} />
+              </span>
+              <span className="card-name">
+                @{p.name}
+                {p.me ? ' (you)' : ''}
+              </span>
+              <span className="card-tags">
+                {p.host && <span className="role small">Host</span>}
+                {p.away && <span className="role small away">In another app</span>}
+                {p.speaking && !p.muted && <span className="talking">Talking</span>}
+              </span>
             </li>
           ))}
           {connecting && <li className="muted center">Joining…</li>}

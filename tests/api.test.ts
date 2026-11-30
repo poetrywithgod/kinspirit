@@ -84,4 +84,54 @@ describe('profile photos for the call screen', () => {
     expect(m.size).toBe(0)
     expect(calls).toHaveLength(0)
   })
+  it('pinChat asks for the right pin and explains the 3 chat limit', async () => {
+    fetchReturns(200, null)
+    await api.pinChat('c1', true)
+    expect(calls[0].url).toContain('/rpc/pin_chat')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ cid: 'c1', pin: true })
+    fetchReturns(400, { message: 'too many pinned chats' })
+    await expect(api.pinChat('c2', true)).rejects.toThrow('up to 3 chats')
+  })
+
+  it('pinMessage and pinnedMessages call their functions', async () => {
+    fetchReturns(200, null)
+    await api.pinMessage('m1', false)
+    expect(calls[0].url).toContain('/rpc/pin_message')
+    fetchReturns(200, [{ id: 'm1' }])
+    expect((await api.pinnedMessages('c1'))[0].id).toBe('m1')
+    expect(calls[0].url).toContain('/rpc/pinned_messages_for')
+  })
+
+  it('setGroupCover with no photo removes it without uploading', async () => {
+    fetchReturns(200, null)
+    expect(await api.setGroupCover('c1', null)).toBeNull()
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ cid: 'c1', new_url: null })
+  })
+
+  it('setGroupDescription sends the text', async () => {
+    fetchReturns(200, null)
+    await api.setGroupDescription('c1', 'Pray daily')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ cid: 'c1', new_description: 'Pray daily' })
+  })
+  it('community calls use the right functions and explain errors', async () => {
+    fetchReturns(200, 'c1')
+    expect(await api.createCommunity('Grace', 'Home')).toBe('c1')
+    expect(calls[0].url).toContain('/rpc/create_community')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ cname: 'Grace', cdesc: 'Home' })
+    fetchReturns(200, null)
+    await api.joinCommunityGroup('c1', 'g1')
+    expect(calls[0].url).toContain('/rpc/join_community_group')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ cid: 'c1', gid: 'g1' })
+    fetchReturns(400, { message: 'too many communities' })
+    await expect(api.createCommunity('Six', '')).rejects.toThrow('up to 5 communities')
+    fetchReturns(400, { message: 'not allowed' })
+    await expect(api.createCommunityGroup('c1', 'Youth')).rejects.toThrow('Only community admins')
+  })
+
+  it('shows a community group without the community name', () => {
+    expect(api.groupShortName('Grace · Youth')).toBe('Youth')
+    expect(api.groupShortName('Grace · Prayer · Early')).toBe('Prayer · Early')
+    expect(api.groupShortName('Plain')).toBe('Plain')
+  })
 })

@@ -415,6 +415,21 @@ export const storage = {
     return `${SUPABASE_URL}/storage/v1/object/public/avatars/${path}?v=${Date.now()}`
   },
 
+  /** Uploads a group's cover photo (kept under my own folder, as the bucket requires) and returns its public URL. */
+  async uploadGroupCover(userId: string, cid: string, jpeg: Blob): Promise<string> {
+    const path = `${userId}/group-${cid}.jpg`
+    try {
+      await call(`/storage/v1/object/avatars/${path}`, {
+        rawBody: jpeg,
+        token: await accessToken(),
+        headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+      })
+    } catch (e) {
+      return setupHint(e)
+    }
+    return `${SUPABASE_URL}/storage/v1/object/public/avatars/${path}?v=${Date.now()}`
+  },
+
   /** Puts a file in the private "chat-files" bucket (safe to repeat for the same path). */
   /** Removes files from a storage bucket (my own uploads). Best effort: failures are ignored by callers. */
   async remove(bucket: 'chat-files' | 'avatars', paths: string[]): Promise<void> {

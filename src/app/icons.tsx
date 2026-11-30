@@ -268,3 +268,10 @@ export const ForwardIcon = () => (
     <path d="M20 12h-9a7 7 0 0 0-7 7v0" />
   </svg>
 )
+
+export const PinIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+    <path d="M12 14v7" />
+  </svg>
+)

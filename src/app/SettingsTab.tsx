@@ -8,6 +8,7 @@ import { applyTheme, getTheme, type ThemePref } from '../theme'
 import { Avatar } from './Avatar'
 import { AccountCard } from './AccountCard'
 import { WorkspacesCard } from './WorkspacesCard'
+import { CommunitiesCard } from './CommunitiesCard'
 import { SecurityCard } from './SecurityCard'
 import { BackupCard } from './BackupCard'
 import { useLiveStatus } from '../realtime'
@@ -128,6 +129,7 @@ export function SettingsTab({
         {photoMsg && <p className={`profile-msg ${photoMsg === 'Photo updated.' ? 'muted' : 'error'}`}>{photoMsg}</p>}
       </div>
 
+      <CommunitiesCard />
       <WorkspacesCard />
 
       <AccountCard username={username} onUsernameChange={onUsernameChange} />

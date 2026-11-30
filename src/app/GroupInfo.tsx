@@ -3,6 +3,9 @@ import {
   ApiError,
   addGroupMembers,
   groupHistory,
+  groupInfo,
+  setGroupCover,
+  setGroupDescription,
   groupInviteGet,
   groupInviteMake,
   groupInviteOff,
@@ -24,6 +27,7 @@ import {
   usernamesFor,
 } from '../api'
 import { PatternLayer } from '../PatternLayer'
+import { PhotoCropper } from '../PhotoCropper'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
 import { ContactPicker } from './ContactPicker'
@@ -35,6 +39,7 @@ import { ProfileView } from './ProfileView'
 type Sheet =
   | { kind: 'member'; m: GroupMember }
   | { kind: 'rename' }
+  | { kind: 'about' }
   | { kind: 'leave' }
   | { kind: 'add' }
   | { kind: 'reset' }
@@ -46,11 +51,13 @@ export function GroupInfo({
   onBack,
   onLeft,
   onRenamed,
+  onPhoto,
 }: {
   chat: ChatTarget
   onBack: () => void
   onLeft: () => void
   onRenamed: (title: string) => void
+  onPhoto?: (url: string | null) => void
 }) {
   const me = myId()
   const [members, setMembers] = useState<GroupMember[] | null>(null)
@@ -67,6 +74,19 @@ export function GroupInfo({
   // The invite link (admins only): undefined = still loading, null = none yet.
   const [link, setLink] = useState<string | null | undefined>(undefined)
   const [linkNote, setLinkNote] = useState('')
+  const [about, setAbout] = useState<string | null>(null)
+  const [cover, setCover] = useState<string | null>(chat.avatar ?? null)
+  const [draft, setDraft] = useState('')
+  const [cropFile, setCropFile] = useState<File | null>(null)
+
+  useEffect(() => {
+    groupInfo(chat.id)
+      .then((g) => {
+        setAbout(g?.description ?? null)
+        setCover(g?.cover_url ?? null)
+      })
+      .catch(() => {})
+  }, [chat.id])
 
   const openHistory = async () => {
     if (showHistory) return setShowHistory(false)
@@ -140,7 +160,7 @@ export function GroupInfo({
       <div className="page-body">
         <div className="tab">
           <div className="settings-card group-head">
-            <Avatar src={null} name={chat.name} size={76} group />
+            <Avatar src={cover} name={chat.name} size={96} group />
             <p className="group-title">{chat.name}</p>
             <p className="muted">{members ? `${members.length} ${members.length === 1 ? 'member' : 'members'}` : ' '}</p>
             {iAmAdmin && (
@@ -154,6 +174,47 @@ export function GroupInfo({
               >
                 Rename
               </button>
+            )}
+            {about && <p className="group-about">{about}</p>}
+            {iAmAdmin && (
+              <div className="group-tools">
+                <label className="mini-btn">
+                  {cover ? 'Change photo' : 'Add photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      setCropFile(e.target.files?.[0] ?? null)
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+                {cover && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() =>
+                      void act(async () => {
+                        await setGroupCover(chat.id, null)
+                        setCover(null)
+                      }, () => onPhoto?.(null))
+                    }
+                  >
+                    Remove photo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => {
+                    setDraft(about ?? '')
+                    setSheet({ kind: 'about' })
+                  }}
+                >
+                  {about ? 'Edit description' : 'Add description'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -359,6 +420,30 @@ export function GroupInfo({
                 </button>
               </>
             )}
+            {sheet.kind === 'about' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const t = draft.trim()
+                  void act(async () => {
+                    await setGroupDescription(chat.id, t)
+                    setAbout(t || null)
+                  })
+                }}
+              >
+                <p className="sheet-title">Group description</p>
+                <textarea className="sheet-input" autoFocus rows={4} aria-label="Group description" maxLength={500} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <p className="muted char-count">{draft.length}/500</p>
+                <div className="sheet-actions">
+                  <button type="button" className="btn btn-quiet" onClick={() => setSheet(null)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn" disabled={busy}>
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
             {sheet.kind === 'rename' && (
               <form
                 onSubmit={(e) => {
@@ -467,6 +552,20 @@ export function GroupInfo({
         </div>
       )}
       {profile && <ProfileView person={profile} onClose={() => setProfile(null)} />}
+      {cropFile && (
+        <PhotoCropper
+          file={cropFile}
+          onCancel={() => setCropFile(null)}
+          onDone={(photo) => {
+            setCropFile(null)
+            void act(async () => {
+              const url = await setGroupCover(chat.id, photo)
+              setCover(url)
+              onPhoto?.(url)
+            })
+          }}
+        />
+      )}
     </div>
   )
 }

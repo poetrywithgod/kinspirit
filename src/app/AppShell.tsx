@@ -27,7 +27,7 @@ import { SettingsTab } from './SettingsTab'
 import { syncIncomingMedia } from '../mediaSync'
 import { protectStorage } from '../storage'
 import { usePolling } from '../usePolling'
-import { clearConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
+import { clearConversations, refreshConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
 import { ChatIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
 
 type Tab = 'chats' | 'meetings' | 'contacts' | 'audio' | 'settings'
@@ -225,7 +225,7 @@ function Shell({
         }}
       />
     )
-  if (chat) return <>{inviteView}{joinView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat({ ...chat, name })} /></>
+  if (chat) return <>{inviteView}{joinView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat((c) => (c ? { ...c, name } : c))} onPhoto={(url) => { setChat((c) => (c ? { ...c, avatar: url } : c)); refreshConversations() }} /></>
   if (newGroup)
     return (
       <NewGroup

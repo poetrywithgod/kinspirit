@@ -2463,3 +2463,63 @@ select.sheet-input { appearance: auto; }
 .bubble.has-media .file-badge { border-radius: 10px; }
 .ws-page { z-index: 80; }
 .link-box { font-size: 14px; text-overflow: ellipsis; }
+
+/* pinned chats */
+.pin-mark { display: inline-flex; color: var(--muted, #8a8f98); margin-left: 6px; }
+.pin-mark svg { width: 15px; height: 15px; transform: rotate(35deg); }
+.row { -webkit-touch-callout: none; user-select: none; }
+.group-about { margin: 8px 0 0; max-width: 32ch; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+.char-count { text-align: right; margin: 4px 0 0; }
+
+/* pinned message banner */
+.pin-banner { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 12px; background: var(--surface, #fff); border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); position: relative; z-index: 2; }
+.pin-banner-main { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; border-left: 3px solid var(--accent, #1f9d6b); padding-left: 10px; }
+.pin-banner-title { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--accent, #1f9d6b); }
+.pin-banner-title svg { width: 13px; height: 13px; }
+.pin-banner-text { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* call participant cards */
+.people { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; padding: 6px 12px 12px; }
+.person-card {
+  --hue: 200;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 10px 12px;
+  border-radius: 22px;
+  color: #fff;
+  background:
+    radial-gradient(120% 90% at 50% 0%, hsla(var(--hue), 70%, 55%, 0.35), transparent 70%),
+    rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(6px);
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  min-width: 0;
+}
+.person-card.muted .card-avatar { opacity: 0.75; }
+.person-card.speaking { border-color: #4ade80; box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.45), 0 8px 24px rgba(74, 222, 128, 0.25); transform: translateY(-2px); }
+.card-avatar { position: relative; display: grid; place-items: center; }
+.card-avatar .avatar, .card-avatar > :last-child { position: relative; z-index: 1; }
+.card-ring { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgba(74, 222, 128, 0.7); opacity: 0; transform: scale(0.9); }
+.person-card.speaking .card-ring { animation: card-pulse 1.3s ease-out infinite; }
+@keyframes card-pulse { 0% { opacity: 0.9; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.35); } }
+.card-name { max-width: 100%; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 20px; }
+.card-tags .talking { font-size: 11px; color: #4ade80; font-weight: 600; }
+.role.small.away { color: #fbbf24; border-color: #fbbf24; }
+.mic-badge { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); }
+.mic-badge svg { width: 16px; height: 16px; }
+.mic-badge.off { background: rgba(239, 68, 68, 0.85); }
+.card-more { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.35); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .person-card.speaking .card-ring { animation: none; opacity: 0.8; } }
+
+/* emoji tabs */
+.sticker-wrap { border-top: 1px solid rgba(128, 128, 128, 0.25); background: var(--surface, #fff); }
+.sticker-wrap .sticker-panel { border-top: 0; }
+.sticker-tabs { display: flex; gap: 2px; overflow-x: auto; padding: 4px 6px 0; scrollbar-width: none; }
+.sticker-tabs button { flex: none; background: none; border: 0; border-bottom: 3px solid transparent; font-size: 1.35rem; padding: 4px 10px; opacity: 0.6; cursor: pointer; }
+.sticker-tabs button.on { opacity: 1; border-bottom-color: var(--accent, #1f9d6b); }
