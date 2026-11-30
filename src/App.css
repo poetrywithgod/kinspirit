@@ -2462,3 +2462,4 @@ select.sheet-input { appearance: auto; }
 .bubble.has-media:not(.mine) .file-card { background: rgba(0, 0, 0, 0.06); }
 .bubble.has-media .file-badge { border-radius: 10px; }
 .ws-page { z-index: 80; }
+.link-box { font-size: 14px; text-overflow: ellipsis; }

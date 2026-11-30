@@ -1830,6 +1830,83 @@ begin
 end;
 $$;
 
+-- 15e. Group invite links ----------------------------------------------------------------------------
+-- An admin can make a link (kinspirit.vercel.app/g/<code>) for a group. Anyone who opens it and has (or makes)
+-- an account can join. The code is kept in a closed table, so only admins ever see it. A new code stops the
+-- old link working; "turn off" removes the link. The general group is excluded: it has its own approval.
+create table if not exists public.group_invites (
+  conversation_id uuid primary key references public.conversations (id) on delete cascade,
+  code            text not null unique,
+  created_by      uuid references public.profiles (id) on delete set null,
+  created_at      timestamptz not null default now()
+);
+alter table public.group_invites enable row level security;
+
+create or replace function public.is_group_admin(cid uuid)
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.conversation_members m
+                 join public.conversations c on c.id = m.conversation_id
+                 where m.conversation_id = cid and m.user_id = auth.uid() and m.role = 'admin' and c.kind = 'group');
+$$;
+
+-- The current link code, or null when there is none. Admins only.
+create or replace function public.group_invite_get(cid uuid)
+returns text language plpgsql security definer set search_path = public stable as $$
+begin
+  if not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  return (select code from public.group_invites where conversation_id = cid);
+end;
+$$;
+
+-- Makes the link (or a brand new one when fresh = true, which stops the old link working).
+create or replace function public.group_invite_make(cid uuid, fresh boolean default false)
+returns text language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  if exists (select 1 from public.conversations where id = cid and direct_key = 'general') then raise exception 'no_link_general'; end if;
+  select code into c from public.group_invites where conversation_id = cid;
+  if c is not null and not coalesce(fresh, false) then return c; end if;
+  c := substr(replace(gen_random_uuid()::text, '-', ''), 1, 12) || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
+  insert into public.group_invites (conversation_id, code, created_by) values (cid, c, auth.uid())
+  on conflict (conversation_id) do update set code = excluded.code, created_by = excluded.created_by, created_at = now();
+  return c;
+end;
+$$;
+
+create or replace function public.group_invite_off(cid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_group_admin(cid) then raise exception 'not allowed'; end if;
+  delete from public.group_invites where conversation_id = cid;
+end;
+$$;
+
+-- What a link points to, so the person can see the group before joining.
+create or replace function public.group_invite_preview(link_code text)
+returns table (conversation_id uuid, title text, members int, already boolean)
+language sql security definer set search_path = public stable as $$
+  select c.id, c.title, (select count(*)::int from public.conversation_members m where m.conversation_id = c.id),
+         exists (select 1 from public.conversation_members m where m.conversation_id = c.id and m.user_id = auth.uid())
+  from public.group_invites i join public.conversations c on c.id = i.conversation_id
+  where i.code = left(coalesce(link_code, ''), 64) and auth.uid() is not null;
+$$;
+
+create or replace function public.join_group_by_code(link_code text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select i.conversation_id into cid from public.group_invites i where i.code = left(coalesce(link_code, ''), 64);
+  if cid is null then raise exception 'invalid_link'; end if;
+  if exists (select 1 from public.conversation_members m where m.conversation_id = cid and m.user_id = auth.uid()) then return cid; end if;
+  if (select count(*) from public.conversation_members m where m.conversation_id = cid) >= 2000 then raise exception 'group is full'; end if;
+  insert into public.conversation_members (conversation_id, user_id) values (cid, auth.uid()) on conflict do nothing;
+  perform public.group_note(cid, auth.uid(), 'joined using the invite link');
+  return cid;
+end;
+$$;
+
 -- 16. Function access (one place, for every function) -----------------------------------------
 -- Only signed-in users may run these.
 do $$
@@ -1854,7 +1931,8 @@ begin
     'set_typing(uuid, boolean)', 'who_typing(uuid)', 'delete_my_account()',
     'can_send(uuid)', 'group_rules(uuid)', 'set_group_rules(uuid, boolean, boolean)',
     'create_workspace(text)', 'my_workspaces()', 'workspace_details(uuid)', 'add_workspace_members(uuid, uuid[])', 'remove_workspace_member(uuid, uuid)',
-    'set_workspace_role(uuid, uuid, boolean)', 'leave_workspace(uuid)', 'delete_workspace(uuid)', 'create_workspace_channel(uuid, text)'
+    'set_workspace_role(uuid, uuid, boolean)', 'leave_workspace(uuid)', 'delete_workspace(uuid)', 'create_workspace_channel(uuid, text)',
+    'group_invite_get(uuid)', 'group_invite_make(uuid, boolean)', 'group_invite_off(uuid)', 'group_invite_preview(text)', 'join_group_by_code(text)'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1876,5 +1954,6 @@ revoke all on function public.messages_guard()               from public, anon, 
 revoke all on function public.group_note(uuid, uuid, text)   from public, anon, authenticated;
 revoke all on function public.names_of(uuid[])               from public, anon, authenticated;
 revoke all on function public.ws_role(uuid)                  from public, anon, authenticated;
+revoke all on function public.is_group_admin(uuid)           from public, anon, authenticated;
 revoke all on function public.ws_new_channel(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.notify_push()                  from public, anon, authenticated;

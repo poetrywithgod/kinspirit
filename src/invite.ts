@@ -104,3 +104,66 @@ export async function shareMeeting(title: string, whenText: string, id: string):
     return 'failed'
   }
 }
+
+// ---- group links: https://kinspirit.vercel.app/g/<code> ----
+const GKEY = 'kinspirit.group'
+const GCODE = /^[0-9a-f]{24}$/i
+
+export const groupLink = (code: string) => `${location.origin}/g/${code}`
+
+/** Pulls the code out of a pathname like /g/<code>, or returns null. */
+export const groupCodeFrom = (pathname: string): string | null => {
+  const m = pathname.match(/^\/g\/([0-9a-fA-F]{24})\/?$/)
+  return m && GCODE.test(m[1]) ? m[1].toLowerCase() : null
+}
+
+/** Called once at start: remembers which group the link was for, so it survives signing up or logging in. */
+export function captureGroup(): void {
+  try {
+    const code = groupCodeFrom(location.pathname)
+    if (code) {
+      localStorage.setItem(GKEY, code)
+      history.replaceState(null, '', '/')
+    }
+  } catch {
+    /* storage blocked: the link just opens the app */
+  }
+}
+export function pendingGroup(): string | null {
+  try {
+    return localStorage.getItem(GKEY)
+  } catch {
+    return null
+  }
+}
+export function clearPendingGroup(): void {
+  try {
+    localStorage.removeItem(GKEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Opens the phone's Share menu (or copies the link) with a short invitation. */
+export async function shareGroup(name: string, code: string): Promise<'shared' | 'copied' | 'failed'> {
+  const url = groupLink(code)
+  const text = `Join "${name}" on Kinspirit: ${url}`
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: name, text, url })
+      return 'shared'
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return 'failed'
+  }
+  return (await copyGroupLink(code)) ? 'copied' : 'failed'
+}
+
+export async function copyGroupLink(code: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(groupLink(code))
+    return true
+  } catch {
+    return false
+  }
+}

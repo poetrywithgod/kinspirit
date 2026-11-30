@@ -707,3 +707,33 @@ export const setWorkspaceRole = async (wid: string, who: string, make_admin: boo
 export const leaveWorkspace = async (wid: string) => void (await ws<unknown>('leave_workspace', { wid }))
 export const deleteWorkspace = async (wid: string) => void (await ws<unknown>('delete_workspace', { wid }))
 export const createWorkspaceChannel = (wid: string, cname: string) => ws<string>('create_workspace_channel', { wid, cname })
+
+
+// ---- group invite links ----
+export type GroupPreview = { conversation_id: string; title: string; members: number; already: boolean }
+
+const LINK_ERRORS: [string, string][] = [
+  ['no_link_general', 'This group cannot have an invite link. People ask to join it instead.'],
+  ['invalid_link', 'This invite link is not valid any more. Ask for a new one.'],
+  ['group is full', 'This group is full (2,000 people).'],
+  ['not allowed', 'Only group admins can do that.'],
+]
+
+async function linkCall<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await db.rpc<T>(fn, args)
+  } catch (e) {
+    if (e instanceof ApiError) {
+      const hit = LINK_ERRORS.find(([k]) => e.raw.includes(k))
+      if (hit) throw new ApiError('invite', hit[1], e.status, e.raw)
+    }
+    throw e
+  }
+}
+
+export const groupInviteGet = (cid: string) => linkCall<string | null>('group_invite_get', { cid })
+export const groupInviteMake = (cid: string, fresh = false) => linkCall<string>('group_invite_make', { cid, fresh })
+export const groupInviteOff = async (cid: string) => void (await linkCall<unknown>('group_invite_off', { cid }))
+export const groupInvitePreview = async (link_code: string): Promise<GroupPreview | null> =>
+  (await linkCall<GroupPreview[]>('group_invite_preview', { link_code }))[0] ?? null
+export const joinGroupByCode = (link_code: string) => linkCall<string>('join_group_by_code', { link_code })

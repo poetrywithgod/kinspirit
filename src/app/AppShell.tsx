@@ -2,7 +2,8 @@ import { startRealtime, stopRealtime } from '../realtime'
 import { useEffect, useRef, useState } from 'react'
 import { refreshBlocks } from '../blocks'
 import { ApiError, listConversations, markDelivered, myId, profileByUsername, startChat, type Person } from '../api'
-import { clearInvite, clearPendingMeeting, pendingInvite, pendingMeeting } from '../invite'
+import { clearInvite, clearPendingGroup, clearPendingMeeting, pendingGroup, pendingInvite, pendingMeeting } from '../invite'
+import { JoinGroupSheet } from './JoinGroupSheet'
 import { ProfileView } from './ProfileView'
 import { registerChatOpener } from '../openChat'
 import { resyncPush } from '../push'
@@ -108,6 +109,11 @@ function Shell({
     if (!meetingLink) return
     clearPendingMeeting()
   }, [meetingLink])
+  // Someone sent me a group link: show the group and let me join it.
+  const [groupCode, setGroupCode] = useState<string | null>(() => pendingGroup())
+  useEffect(() => {
+    if (groupCode) clearPendingGroup()
+  }, [groupCode])
   // A page refresh should not end a call: go back into it.
   useEffect(() => {
     void resumeCall()
@@ -196,6 +202,17 @@ function Shell({
       }}
     />
   )
+  const joinView = groupCode && (
+    <JoinGroupSheet
+      code={groupCode}
+      onClose={() => setGroupCode(null)}
+      onJoined={(g) => {
+        setGroupCode(null)
+        setTab('chats')
+        setChat({ id: g.id, name: g.title, avatar: null, kind: 'group' })
+      }}
+    />
+  )
   if (sharing && !chat)
     return (
       <ShareTo
@@ -208,7 +225,7 @@ function Shell({
         }}
       />
     )
-  if (chat) return <>{inviteView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat({ ...chat, name })} /></>
+  if (chat) return <>{inviteView}{joinView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat({ ...chat, name })} /></>
   if (newGroup)
     return (
       <NewGroup
@@ -225,6 +242,7 @@ function Shell({
     <div className="app shell">
       <PatternLayer />
       {inviteView}
+      {joinView}
       <header className="topbar">
         <div className="brand" role="img" aria-label="Kinspirit">
           <span className="brand-mark" />

@@ -9,11 +9,12 @@ import './index.css'
 import './App.css'
 import App from './App.tsx'
 import { applyTheme, getTheme } from './theme'
-import { captureInvite, captureMeeting } from './invite'
+import { captureGroup, captureInvite, captureMeeting } from './invite'
 
 applyTheme(getTheme())
 captureInvite()
 captureMeeting()
+captureGroup()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

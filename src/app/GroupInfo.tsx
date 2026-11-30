@@ -3,6 +3,9 @@ import {
   ApiError,
   addGroupMembers,
   groupHistory,
+  groupInviteGet,
+  groupInviteMake,
+  groupInviteOff,
   groupMembers,
   groupRules,
   setGroupRules,
@@ -26,6 +29,7 @@ import type { ChatTarget } from './ChatsTab'
 import { ContactPicker } from './ContactPicker'
 import { BackIcon, DotsIcon, PlusIcon } from './icons'
 import { shortWhen } from '../time'
+import { copyGroupLink, groupLink, shareGroup } from '../invite'
 import { ProfileView } from './ProfileView'
 
 type Sheet =
@@ -33,6 +37,8 @@ type Sheet =
   | { kind: 'rename' }
   | { kind: 'leave' }
   | { kind: 'add' }
+  | { kind: 'reset' }
+  | { kind: 'linkoff' }
   | null
 
 export function GroupInfo({
@@ -58,6 +64,9 @@ export function GroupInfo({
   const [rules, setRules] = useState<GroupRules | null>(null)
   const [history, setHistory] = useState<{ m: Message; who: string }[] | null>(null)
   const [showHistory, setShowHistory] = useState(false)
+  // The invite link (admins only): undefined = still loading, null = none yet.
+  const [link, setLink] = useState<string | null | undefined>(undefined)
+  const [linkNote, setLinkNote] = useState('')
 
   const openHistory = async () => {
     if (showHistory) return setShowHistory(false)
@@ -91,6 +100,18 @@ export function GroupInfo({
   }, [load])
 
   const iAmAdmin = members?.find((m) => m.id === me)?.role === 'admin'
+  // The general group has its own approval, so it gets no link.
+  const canLink = iAmAdmin && chat.name !== 'Kinspirit General'
+  useEffect(() => {
+    if (!canLink) return
+    groupInviteGet(chat.id)
+      .then(setLink)
+      .catch(() => setLink(null))
+  }, [canLink, chat.id])
+  const flash = (t: string) => {
+    setLinkNote(t)
+    setTimeout(() => setLinkNote(''), 2500)
+  }
 
   const act = async (fn: () => Promise<void>, after?: () => void) => {
     setBusy(true)
@@ -215,6 +236,50 @@ export function GroupInfo({
             </>
           )}
 
+          {canLink && (
+            <>
+              <h2 className="section-title">Invite link</h2>
+              <div className="settings-card">
+                {link === undefined && <p className="muted center">Loading…</p>}
+                {link === null && (
+                  <>
+                    <p className="muted">Anyone with the link can join this group, even if they do not have Kinspirit yet. They make an account first. Only admins can see the link.</p>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void act(async () => setLink(await groupInviteMake(chat.id)))}
+                    >
+                      Create invite link
+                    </button>
+                  </>
+                )}
+                {link && (
+                  <>
+                    <input className="sheet-input link-box" readOnly aria-label="Group invite link" value={groupLink(link)} onFocus={(e) => e.currentTarget.select()} />
+                    <div className="sheet-actions">
+                      <button type="button" className="btn btn-quiet" onClick={() => void copyGroupLink(link).then((ok) => flash(ok ? 'Link copied.' : 'Could not copy. Press and hold the link to copy it.'))}>
+                        Copy
+                      </button>
+                      <button type="button" className="btn" onClick={() => void shareGroup(chat.name, link).then((r) => r === 'copied' && flash('Link copied.'))}>
+                        Share
+                      </button>
+                    </div>
+                    {linkNote && <p className="notice" role="status">{linkNote}</p>}
+                    <div className="sheet-actions">
+                      <button type="button" className="mini-btn" onClick={() => setSheet({ kind: 'reset' })}>
+                        New link
+                      </button>
+                      <button type="button" className="mini-btn" onClick={() => setSheet({ kind: 'linkoff' })}>
+                        Turn off
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+
           <h2 className="section-title">Members</h2>
           {members === null && !error && <p className="muted center">Loading…</p>}
           <ul className="rows">
@@ -313,6 +378,44 @@ export function GroupInfo({
                   </button>
                 </div>
               </form>
+            )}
+            {sheet.kind === 'reset' && (
+              <>
+                <p className="sheet-title">Make a new link?</p>
+                <p className="muted">The old link stops working. People already in the group stay.</p>
+                <div className="sheet-actions">
+                  <button type="button" className="btn btn-quiet" onClick={() => setSheet(null)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => setLink(await groupInviteMake(chat.id, true)))}>
+                    New link
+                  </button>
+                </div>
+              </>
+            )}
+            {sheet.kind === 'linkoff' && (
+              <>
+                <p className="sheet-title">Turn off the invite link?</p>
+                <p className="muted">The link stops working. You can make a new one any time.</p>
+                <div className="sheet-actions">
+                  <button type="button" className="btn btn-quiet" onClick={() => setSheet(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        await groupInviteOff(chat.id)
+                        setLink(null)
+                      })
+                    }
+                  >
+                    Turn off
+                  </button>
+                </div>
+              </>
             )}
             {sheet.kind === 'leave' && (
               <>
