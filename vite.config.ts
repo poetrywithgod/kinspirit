@@ -22,7 +22,12 @@ export default defineConfig({
           'Chat as simple as WhatsApp, meetings as capable as Zoom, built for organizations and for low data.',
         theme_color: '#2C0107',
         background_color: '#2C0107',
+        id: '/',
+        lang: 'en',
         display: 'standalone',
+        orientation: 'portrait',
+        scope: '/',
+        categories: ['social', 'communication', 'productivity'],
         start_url: '/',
         // Lets the phone's Share menu send files (music, voice recordings, photos, documents) to Kinspirit.
         share_target: {
