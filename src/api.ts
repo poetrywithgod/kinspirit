@@ -816,3 +816,8 @@ export const joinCommunityGroup = async (cid: string, gid: string) => void (awai
 
 /** A community group's title without the community's name in front ("Grace · Youth" shows as "Youth"). */
 export const groupShortName = (title: string): string => (title.includes(' · ') ? title.split(' · ').slice(1).join(' · ') : title)
+
+// ---- "added you" notices ----
+export type AddedMe = Person & { added_at: string; seen: boolean }
+export const addedMe = () => db.rpc<AddedMe[]>('added_me', {})
+export const markAddedSeen = async () => void (await db.rpc<unknown>('mark_added_seen', {}))

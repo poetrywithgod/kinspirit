@@ -2201,6 +2201,67 @@ begin
 end;
 $$;
 
+-- 15h. "Someone added you" notices ----------------------------------------------------------------------
+-- Adding a contact is one-sided. The person added is told once (push + a list in Contacts) and can add
+-- back. One notice per pair for good, so adding and removing again cannot be used to nag someone.
+create table if not exists public.contact_notices (
+  owner      uuid not null references public.profiles (id) on delete cascade,
+  contact_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  seen_at    timestamptz,
+  primary key (owner, contact_id)
+);
+create index if not exists contact_notices_target_idx on public.contact_notices (contact_id, created_at desc);
+alter table public.contact_notices enable row level security;
+
+create or replace function public.notify_contact_added()
+returns trigger language plpgsql security definer set search_path = public, extensions as $$
+declare fresh boolean := false; cfg record;
+begin
+  insert into public.contact_notices (owner, contact_id) values (new.owner, new.contact_id) on conflict do nothing;
+  get diagnostics fresh = row_count;
+  if not fresh then return new; end if;
+  if exists (select 1 from public.blocks b where (b.blocker = new.contact_id and b.blocked = new.owner)
+                                              or (b.blocker = new.owner and b.blocked = new.contact_id)) then
+    return new;
+  end if;
+  select url, secret into cfg from public.push_config where id = 1;
+  if cfg.url is null or cfg.secret is null then return new; end if;
+  begin
+    perform net.http_post(
+      url := cfg.url,
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', cfg.secret),
+      body := jsonb_build_object('kind', 'contact_added', 'owner', new.owner, 'contact_id', new.contact_id),
+      timeout_milliseconds := 3000
+    );
+  exception when others then null;
+  end;
+  return new;
+end; $$;
+drop trigger if exists contacts_notify_added on public.contacts;
+create trigger contacts_notify_added after insert on public.contacts
+  for each row execute function public.notify_contact_added();
+
+-- People who added me and whom I have not added back (newest first).
+create or replace function public.added_me()
+returns table (id uuid, username text, avatar_url text, added_at timestamptz, seen boolean)
+language sql security definer set search_path = public stable as $$
+  select p.id, p.username, p.avatar_url, n.created_at, (n.seen_at is not null)
+  from public.contact_notices n
+  join public.profiles p on p.id = n.owner
+  join public.contacts c on c.owner = n.owner and c.contact_id = n.contact_id
+  where n.contact_id = auth.uid()
+    and not exists (select 1 from public.contacts mine where mine.owner = auth.uid() and mine.contact_id = n.owner)
+    and not exists (select 1 from public.blocks b where (b.blocker = auth.uid() and b.blocked = n.owner) or (b.blocker = n.owner and b.blocked = auth.uid()))
+  order by n.created_at desc
+  limit 50;
+$$;
+
+create or replace function public.mark_added_seen()
+returns void language sql security definer set search_path = public as $$
+  update public.contact_notices set seen_at = now() where contact_id = auth.uid() and seen_at is null;
+$$;
+
 -- 16. Function access (one place, for every function) -----------------------------------------
 -- Only signed-in users may run these.
 do $$
@@ -2229,7 +2290,8 @@ begin
     'group_info(uuid)', 'set_group_description(uuid, text)', 'set_group_cover(uuid, text)', 'pin_chat(uuid, boolean)', 'pin_message(uuid, boolean)', 'pinned_messages_for(uuid)',
     'group_invite_get(uuid)', 'group_invite_make(uuid, boolean)', 'group_invite_off(uuid)', 'group_invite_preview(text)', 'join_group_by_code(text)',
     'create_community(text, text)', 'my_communities()', 'community_details(uuid)', 'add_community_members(uuid, uuid[])', 'remove_community_member(uuid, uuid)',
-    'set_community_role(uuid, uuid, boolean)', 'leave_community(uuid)', 'delete_community(uuid)', 'create_community_group(uuid, text)', 'join_community_group(uuid, uuid)'
+    'set_community_role(uuid, uuid, boolean)', 'leave_community(uuid)', 'delete_community(uuid)', 'create_community_group(uuid, text)', 'join_community_group(uuid, uuid)',
+    'added_me()', 'mark_added_seen()'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -2255,3 +2317,4 @@ revoke all on function public.comm_role(uuid)                from public, anon, 
 revoke all on function public.is_group_admin(uuid)           from public, anon, authenticated;
 revoke all on function public.ws_new_channel(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.notify_push()                  from public, anon, authenticated;
+revoke all on function public.notify_contact_added()        from public, anon, authenticated;

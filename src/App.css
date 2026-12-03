@@ -2523,3 +2523,9 @@ select.sheet-input { appearance: auto; }
 .sticker-tabs { display: flex; gap: 2px; overflow-x: auto; padding: 4px 6px 0; scrollbar-width: none; }
 .sticker-tabs button { flex: none; background: none; border: 0; border-bottom: 3px solid transparent; font-size: 1.35rem; padding: 4px 10px; opacity: 0.6; cursor: pointer; }
 .sticker-tabs button.on { opacity: 1; border-bottom-color: var(--accent, #1f9d6b); }
+
+/* sender photos beside messages, add button on profiles */
+.bubble-row { align-items: flex-end; gap: 6px; }
+.bubble-avatar { flex: none; width: 30px; height: 30px; align-self: flex-start; }
+.bubble-avatar button { display: block; padding: 0; border: 0; background: none; border-radius: 50%; }
+.profile-add { margin-top: 8px; }

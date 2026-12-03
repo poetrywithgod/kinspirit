@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ApiError, myId, profileSince, type Person } from '../api'
+import { ApiError, addContact, listContacts, myId, profileSince, type Person } from '../api'
+import { dropAddedMe } from '../addedMe'
 import { useCall } from '../call'
 import { openDirect } from '../openChat'
 import { PatternLayer } from '../PatternLayer'
@@ -25,6 +26,7 @@ export function ProfileView({
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [isContact, setIsContact] = useState<boolean | null>(null)
   const [opening, setOpening] = useState<'' | 'chat' | 'call'>('')
   const inCall = useCall().phase !== 'idle'
   const { isBlocked } = useBlocks()
@@ -39,6 +41,31 @@ export function ProfileView({
       dead = true
     }
   }, [person.id])
+
+  useEffect(() => {
+    if (person.id === me) return
+    let dead = false
+    listContacts()
+      .then((rows) => !dead && setIsContact(rows.some((c) => c.id === person.id)))
+      .catch(() => undefined)
+    return () => {
+      dead = true
+    }
+  }, [person.id, me])
+
+  const addThem = async () => {
+    if (busy) return
+    setBusy(true)
+    setErr('')
+    try {
+      await addContact(person.id)
+      dropAddedMe(person.id)
+      setIsContact(true)
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Could not add. Try again.')
+    }
+    setBusy(false)
+  }
 
   const go = async (call: boolean) => {
     if (opening) return
@@ -94,6 +121,12 @@ export function ProfileView({
             </button>
           </div>
         )}
+        {me !== person.id && !blocked && isContact === false && (
+          <button type="button" className="btn btn-quiet profile-add" disabled={busy} onClick={() => void addThem()}>
+            {busy ? 'Adding…' : 'Add to contacts'}
+          </button>
+        )}
+        {me !== person.id && isContact === true && <p className="muted">✓ In your contacts</p>}
         {inCall && me !== person.id && !blocked && <p className="muted">Finish your current call to call @{person.username}.</p>}
         {me !== person.id && (
           <div className="profile-safety">

@@ -1,4 +1,5 @@
 // One music player for the whole app. It lives outside React, so changing tabs or opening a chat never stops it.
+import { amrToWav, looksLikeAmr, wavSeconds } from './amr'
 import { useSyncExternalStore } from 'react'
 import { getAudioBlob, listAudio, type AudioMeta } from './localdb'
 import { withAudioType } from './mime'
@@ -113,7 +114,19 @@ async function load(index: number, autoplay = true) {
   set({ index, loading: true, error: '', time: 0, duration: 0 })
   const raw = await getAudioBlob(t.id).catch(() => undefined)
   if (token !== loadToken) return
-  const blob = raw && withAudioType(raw, t.title)
+  let blob = raw && withAudioType(raw, t.title)
+  if (blob && (await looksLikeAmr(blob))) {
+    // .amr voice recordings are turned into a playable WAV first (a short wait, then it plays normally)
+    set({ loading: true })
+    const wav = await amrToWav(blob)
+    if (token !== loadToken) return
+    if (!wav) {
+      set({ loading: false, playing: false, error: "This AMR recording could not be converted. It may be in a rare AMR format." })
+      return
+    }
+    blob = wav
+    set({ duration: wavSeconds(wav) })
+  }
   if (!blob) {
     set({ loading: false, playing: false, error: 'This file is not on this device any more.' })
     return

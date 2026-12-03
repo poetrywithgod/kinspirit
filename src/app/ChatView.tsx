@@ -271,6 +271,17 @@ export function ChatView({
       setError(e instanceof ApiError ? e.message : 'Could not pin that message.')
     }
   }
+  // Tapping a person's photo or name opens their profile.
+  const openSender = (id: string) => {
+    if (!isGroup) {
+      if (chat.userId) setProfile({ id: chat.userId, username: chat.name.replace(/^@/, ''), avatar_url: chat.avatar })
+      return
+    }
+    const p = people.get(id)
+    const name = names.get(id)
+    if (p) setProfile(p)
+    else if (name) setProfile({ id, username: name, avatar_url: null })
+  }
   // Group rules: in an announcement-style group only admins can write.
   usePolling(async () => {
     if (!isGroup) return
@@ -921,8 +932,10 @@ export function ChatView({
           </p>
         )}
         {loaded && messages.length === 0 && <p className="muted center">No messages yet. Say hello 👋</p>}
-        {messages.map((m) => {
+        {messages.map((m, i) => {
           const mine = m.sender_id === me
+          const before = messages[i - 1]
+          const head = !before || before.sender_id !== m.sender_id || before.kind === 'system' || before.kind === 'call'
           if (m.kind === 'system') {
             return (
               <p key={m.id} className="sys-note">
@@ -951,6 +964,19 @@ export function ChatView({
           }
           return (
             <div key={m.id} data-mid={m.id} className={`bubble-row${mine ? ' mine' : ''}`}>
+              {!mine && (
+                <span className="bubble-avatar">
+                  {head && (
+                    <button type="button" aria-label={`View ${isGroup ? '@' + (names.get(m.sender_id) ?? 'member') : chat.name}'s profile`} onClick={() => openSender(m.sender_id)}>
+                      <Avatar
+                        src={isGroup ? (people.get(m.sender_id)?.avatar_url ?? null) : chat.avatar}
+                        name={isGroup ? (names.get(m.sender_id) ?? '?') : chat.name}
+                        size={30}
+                      />
+                    </button>
+                  )}
+                </span>
+              )}
               <div
                 className={`bubble${mine ? ' mine' : ''}${(m.kind === 'image' || m.kind === 'video' || m.kind === 'file') && !m.deleted_at ? ' has-media' : ''}${m.kind === 'sticker' && !m.deleted_at ? ' sticker-bubble' : ''}${m.status === 'failed' ? ' failed' : ''}${m.deleted_at ? ' deleted' : ''}`}
                 onContextMenu={(e) => {
@@ -964,18 +990,8 @@ export function ChatView({
                     <ChevronDownIcon />
                   </button>
                 )}
-                {isGroup && !mine && (
-                  <button
-                    type="button"
-                    className="sender"
-                    style={{ color: senderColor(m.sender_id) }}
-                    onClick={() => {
-                      const p = people.get(m.sender_id)
-                      const name = names.get(m.sender_id)
-                      if (p) setProfile(p)
-                      else if (name) setProfile({ id: m.sender_id, username: name, avatar_url: null })
-                    }}
-                  >
+                {isGroup && !mine && head && (
+                  <button type="button" className="sender" style={{ color: senderColor(m.sender_id) }} onClick={() => openSender(m.sender_id)}>
                     @{names.get(m.sender_id) ?? '…'}
                   </button>
                 )}

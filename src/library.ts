@@ -1,4 +1,5 @@
 // The audio library on this device: what was saved, what was removed, and downloading from the server.
+import { amrToWav, looksLikeAmr, wavSeconds } from './amr'
 import { useEffect, useState } from 'react'
 import { ApiError, audioSaved, deleteServerFile, downloadAudioFile, myId, type Message } from './api'
 import { deleteAudio, listAudio, renameAudio, saveAudio, type AudioMeta } from './localdb'
@@ -32,7 +33,11 @@ export function markGone(id: string) {
 }
 export const isGone = (id: string) => goneSet().has(id)
 
-export function probeDuration(blob: Blob): Promise<number> {
+export async function probeDuration(blob: Blob): Promise<number> {
+  if (await looksLikeAmr(blob)) {
+    const wav = await amrToWav(blob)
+    return wav ? wavSeconds(wav) : 0
+  }
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob)
     const a = new Audio()

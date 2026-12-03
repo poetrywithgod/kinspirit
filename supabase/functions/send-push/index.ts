@@ -71,6 +71,19 @@ Deno.serve(async (req) => {
     const secret = Deno.env.get('PUSH_SECRET')
     if (!secret || req.headers.get('x-push-secret') !== secret) return json({ ok: false, step: 'secret', message: 'wrong secret' }, 401)
 
+    // ---- Someone added a person as a contact: tell that person (sent by the database) ----
+    if (body.kind === 'contact_added') {
+      const [{ data: who }, { data: subs }] = await Promise.all([
+        sb.from('profiles').select('username').eq('id', body.owner).maybeSingle(),
+        sb.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', body.contact_id),
+      ])
+      if (!who) return json({ ok: true, step: 'skip' })
+      if (!subs?.length) return json({ ok: true, step: 'no-devices' })
+      const payload = JSON.stringify({ title: 'New contact', body: `@${who.username} added you on Kinspirit`, contacts: true })
+      const r = await sendAll(sb, subs, payload, false)
+      return json({ ok: true, step: 'sent', devices: subs.length, ...r })
+    }
+
     // ---- Meeting invitation or reminder: sent by the database ----
     if (body.kind === 'meeting_invite' || body.kind === 'meeting_reminder') {
       const { data: mt } = await sb

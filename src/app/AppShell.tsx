@@ -27,6 +27,7 @@ import { SettingsTab } from './SettingsTab'
 import { syncIncomingMedia } from '../mediaSync'
 import { protectStorage } from '../storage'
 import { usePolling } from '../usePolling'
+import { refreshAddedMe, clearAddedMe, useAddedMeUnseen } from '../addedMe'
 import { clearConversations, refreshConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
 import { ChatIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
 
@@ -84,6 +85,9 @@ function Shell({
     }
   }, [])
   const unreadTotal = useUnreadTotal()
+  const addedUnseen = useAddedMeUnseen()
+  usePolling(refreshAddedMe, 60000)
+  useEffect(() => clearAddedMe, [])
   useEffect(() => {
     // the number on the installed app's icon (where the phone allows it)
     try {
@@ -313,6 +317,11 @@ function Shell({
           >
             <span className="nav-icon">
               <Icon />
+              {id === 'contacts' && addedUnseen > 0 && (
+                <span className="nav-badge" aria-label={`${addedUnseen} people added you`}>
+                  {addedUnseen > 99 ? '99+' : addedUnseen}
+                </span>
+              )}
               {id === 'chats' && unreadTotal > 0 && (
                 <span className="nav-badge" aria-label={`${unreadTotal} unread messages`}>
                   {unreadTotal > 99 ? '99+' : unreadTotal}

@@ -14,6 +14,7 @@ import { SearchIcon } from './icons'
 import { ProfileView } from './ProfileView'
 import { FindFriends } from './FindFriends'
 import { shareProfile } from '../invite'
+import { dropAddedMe, markAddedSeenNow, refreshAddedMe, useAddedMe } from '../addedMe'
 
 let cache: Person[] | null = null
 
@@ -27,6 +28,11 @@ export function ContactsTab({ onOpen, autoFocus }: { onOpen: (c: ChatTarget) => 
   const [finding, setFinding] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const addedMe = useAddedMe()
+
+  useEffect(() => {
+    void refreshAddedMe().then(() => markAddedSeenNow())
+  }, [])
 
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : 'Something went wrong. Try again.')
 
@@ -91,6 +97,7 @@ export function ContactsTab({ onOpen, autoFocus }: { onOpen: (c: ChatTarget) => 
     setBusy(p.id)
     try {
       await addContact(p.id)
+      dropAddedMe(p.id)
       const next = [...(contacts ?? []), p].sort((a, b) => a.username.localeCompare(b.username))
       cache = next
       setContacts(next)
@@ -136,6 +143,28 @@ export function ContactsTab({ onOpen, autoFocus }: { onOpen: (c: ChatTarget) => 
       >
         Invite friends with my link
       </button>
+
+      {!showingResults && addedMe.length > 0 && (
+        <>
+          <h2 className="section-title">Added you</h2>
+          <ul className="rows">
+            {addedMe.map((p) => (
+              <li key={p.id} className="row person">
+                <button type="button" className="row-hit" aria-label={`View @${p.username}'s profile`} onClick={() => setProfile(p)}>
+                  <Avatar src={p.avatar_url} name={p.username} />
+                  <span className="row-main">
+                    <span className="row-name">@{p.username}</span>
+                    <span className="row-preview">added you as a contact</span>
+                  </span>
+                </button>
+                <button type="button" className="mini-btn" disabled={busy === p.id} onClick={() => void add(p)}>
+                  Add back
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <h2 className="section-title">{showingResults ? 'People' : 'My contacts'}</h2>
 
