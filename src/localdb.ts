@@ -1,3 +1,4 @@
+import { dropSavedWav } from './amr'
 // On-device storage (IndexedDB). One database per account, so two people sharing a phone never mix files.
 import { myId } from './api'
 
@@ -70,11 +71,18 @@ export const renameAudio = async (id: string, name: string) => {
   if (m) await run<unknown>(['audio'], 'readwrite', (tx) => tx.objectStore('audio').put({ ...m, name }))
 }
 
-export const deleteAudio = (id: string) =>
-  run<unknown>(['audio', 'blobs'], 'readwrite', (tx) => {
+export const setAudioDuration = async (id: string, duration: number) => {
+  const m = (await listAudio()).find((x) => x.id === id)
+  if (m && m.duration !== duration) await run<unknown>(['audio'], 'readwrite', (tx) => tx.objectStore('audio').put({ ...m, duration }))
+}
+
+export const deleteAudio = (id: string) => {
+  void dropSavedWav(id)
+  return run<unknown>(['audio', 'blobs'], 'readwrite', (tx) => {
     tx.objectStore('blobs').delete(id)
     return tx.objectStore('audio').delete(id)
   })
+}
 
 // Voice notes: kept on this device so they can be replayed offline.
 export const getVoice = (id: string) => run<Blob | undefined>(['voice'], 'readonly', (tx) => tx.objectStore('voice').get(id))

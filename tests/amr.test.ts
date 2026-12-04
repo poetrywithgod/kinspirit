@@ -41,3 +41,47 @@ describe('amr voice recordings', () => {
     expect(await amrToWav(new Blob(['hello world']))).toBeNull()
   })
 })
+
+import { buildWav, decodeAmr, splitAmr, wavHeader } from '../src/amrCore'
+
+describe('long recordings are handled in pieces', () => {
+  const seconds = 130
+  const long = new Float32Array(8000 * seconds).map((_, i) => Math.sin((2 * Math.PI * 330 * i) / 8000) * 0.4)
+  const bytes = AMR.encode(long, 8000, 7)
+
+  it('splits on whole frames, and every piece is a small AMR file of its own', async () => {
+    const parts = splitAmr(bytes)
+    expect(parts.length).toBe(3) // 130 s = 6,500 frames, 3,000 per piece
+    for (const p of parts) expect(await looksLikeAmr(new Blob([p as BlobPart]))).toBe(true)
+    const framesBytes = parts.reduce((n, p) => n + p.length - 6, 0)
+    expect(framesBytes).toBe(bytes.length - 6)
+  })
+
+  it('writes a correct WAV header', () => {
+    const h = wavHeader(32000)
+    const v = new DataView(h.buffer)
+    expect(String.fromCharCode(...h.slice(0, 4))).toBe('RIFF')
+    expect(v.getUint32(4, true)).toBe(36 + 32000)
+    expect(v.getUint32(24, true)).toBe(8000)
+    expect(v.getUint16(34, true)).toBe(16)
+    expect(v.getUint32(40, true)).toBe(32000)
+  })
+
+  it('decodes piece by piece, reports progress, and keeps the whole length', async () => {
+    const seen: number[] = []
+    const pcm = await decodeAmr(bytes, AMR, (d) => seen.push(d))
+    expect(seen).toHaveLength(3)
+    expect(seen.at(-1)).toBe(1)
+    const wav = buildWav(pcm)
+    expect(wavSeconds(wav)).toBeGreaterThan(seconds - 1)
+    expect(wavSeconds(wav)).toBeLessThan(seconds + 1)
+  })
+
+  it('amrToWav on the page reports progress and returns the full recording', async () => {
+    const seen: number[] = []
+    const wav = await amrToWav(new Blob([bytes.slice().buffer as ArrayBuffer]), (d) => seen.push(d))
+    expect(wav).not.toBeNull()
+    expect(seen.length).toBe(3)
+    expect(wavSeconds(wav!)).toBeGreaterThan(seconds - 1)
+  })
+})

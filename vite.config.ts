@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  worker: { format: 'es' },
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   resolve: process.env.FAKE_LK ? { alias: { 'livekit-client': process.env.FAKE_LK } } : undefined,
   plugins: [
@@ -12,7 +13,7 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
-      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js'] },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js', '**/amrWorker-*.js'] },
       includeAssets: ['logo-mark.png', 'logo-word.png'],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       manifest: {

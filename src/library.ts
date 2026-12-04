@@ -1,4 +1,5 @@
 // The audio library on this device: what was saved, what was removed, and downloading from the server.
+import { setAudioDuration } from './localdb'
 import { amrToWav, looksLikeAmr, wavSeconds } from './amr'
 import { useEffect, useState } from 'react'
 import { ApiError, audioSaved, deleteServerFile, downloadAudioFile, myId, type Message } from './api'
@@ -137,6 +138,12 @@ export async function removeAudio(id: string) {
   forget(id)
   await deleteAudio(id)
   markGone(id)
+  notify()
+}
+
+/** A recording's real length became known (an AMR file is only measured once it is converted). */
+export async function fixDuration(id: string, seconds: number) {
+  await setAudioDuration(id, Math.round(seconds))
   notify()
 }
 

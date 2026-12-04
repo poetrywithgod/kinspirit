@@ -1,6 +1,7 @@
 // One music player for the whole app. It lives outside React, so changing tabs or opening a chat never stops it.
 import { amrToWav, looksLikeAmr, wavSeconds } from './amr'
 import { useSyncExternalStore } from 'react'
+import { fixDuration } from './library'
 import { getAudioBlob, listAudio, type AudioMeta } from './localdb'
 import { withAudioType } from './mime'
 
@@ -11,7 +12,8 @@ export type PlayerState = {
   index: number
   playing: boolean
   loading: boolean
-  time: number
+  /** 0 to 1 while an .amr recording is being made playable, otherwise -1 */
+  prep: number
   duration: number
   shuffle: boolean
   repeat: Repeat
@@ -23,21 +25,35 @@ let state: PlayerState = {
   index: -1,
   playing: false,
   loading: false,
-  time: 0,
+  prep: -1,
   duration: 0,
   shuffle: false,
   repeat: 'off',
   error: '',
 }
 const subs = new Set<() => void>()
-function set(p: Partial<PlayerState>) {
-  state = { ...state, ...p }
+function set(p: Partial<PlayerState> & { time?: number }) {
+  const { time, ...rest } = p
+  if (time !== undefined) setTime(time)
+  if (!Object.keys(rest).length) return
+  state = { ...state, ...rest }
   subs.forEach((f) => f())
+}
+
+// The playing time ticks several times a second. It lives in its own small store so only the progress
+// bar redraws, not the whole screen with its list of files.
+let clock = 0
+const clockSubs = new Set<() => void>()
+function setTime(t: number) {
+  if (t === clock) return
+  clock = t
+  clockSubs.forEach((f) => f())
 }
 
 let el: HTMLAudioElement | null = null
 let objectUrl = ''
 let loadToken = 0
+let lastSync = 0
 
 // Phones only let a page start sound straight after a tap. Our play() has to read the file first,
 // which takes a moment, so the player is "unlocked" at the moment of the tap with a silent clip.
@@ -57,11 +73,18 @@ function audio(): HTMLAudioElement {
   a.preload = 'auto'
   a.addEventListener('timeupdate', () => {
     if (isSilent()) return
-    set({ time: a.currentTime, duration: Number.isFinite(a.duration) ? a.duration : state.duration })
-    syncPosition()
+    setTime(a.currentTime)
+    if (Number.isFinite(a.duration) && a.duration !== state.duration) set({ duration: a.duration })
+    const now = performance.now()
+    if (now - lastSync > 5000) {
+      lastSync = now
+      syncPosition()
+    }
   })
   a.addEventListener('durationchange', () => set({ duration: Number.isFinite(a.duration) ? a.duration : 0 }))
   a.addEventListener('play', () => !isSilent() && set({ playing: true }))
+  // it is playing, so any earlier hiccup message is out of date
+  a.addEventListener('playing', () => !isSilent() && state.error && set({ error: '', loading: false }))
   a.addEventListener('pause', () => !isSilent() && set({ playing: false }))
   a.addEventListener('error', () => {
     if (isSilent() || !a.src) return
@@ -111,21 +134,23 @@ async function load(index: number, autoplay = true) {
   const t = state.queue[index]
   if (!t) return
   const token = ++loadToken
-  set({ index, loading: true, error: '', time: 0, duration: 0 })
+  set({ index, loading: true, prep: -1, error: '', time: 0, duration: 0 })
   const raw = await getAudioBlob(t.id).catch(() => undefined)
   if (token !== loadToken) return
   let blob = raw && withAudioType(raw, t.title)
   if (blob && (await looksLikeAmr(blob))) {
-    // .amr voice recordings are turned into a playable WAV first (a short wait, then it plays normally)
-    set({ loading: true })
-    const wav = await amrToWav(blob)
+    // .amr recordings are made playable first, in the background, with a progress readout. The result is
+    // kept, so this wait only happens the first time.
+    set({ loading: true, prep: 0 })
+    const wav = await amrToWav(blob, (done) => token === loadToken && set({ prep: done }), t.id)
     if (token !== loadToken) return
     if (!wav) {
-      set({ loading: false, playing: false, error: "This AMR recording could not be converted. It may be in a rare AMR format." })
+      set({ loading: false, prep: -1, playing: false, error: 'This AMR recording could not be converted. It may be in a rare AMR format.' })
       return
     }
     blob = wav
-    set({ duration: wavSeconds(wav) })
+    set({ prep: -1, duration: wavSeconds(wav) })
+    void fixDuration(t.id, wavSeconds(wav))
   }
   if (!blob) {
     set({ loading: false, playing: false, error: 'This file is not on this device any more.' })
@@ -140,7 +165,9 @@ async function load(index: number, autoplay = true) {
   }
   set({ loading: false })
   if (autoplay)
-    await a.play().catch((e: unknown) =>
+    await a.play().catch((e: unknown) => {
+      // "interrupted by a new load" is not a problem: the next load is already on its way
+      if (e instanceof DOMException && e.name === 'AbortError') return
       set({
         playing: false,
         error:
@@ -149,8 +176,8 @@ async function load(index: number, autoplay = true) {
             : e instanceof DOMException && e.name === 'NotSupportedError'
             ? "This audio can't be played on this phone. Its format may not be supported (try MP3 or M4A)."
             : 'Could not play this file.',
-      }),
-    )
+      })
+    })
 }
 
 const toTrack = (m: AudioMeta): Track => ({ id: m.id, title: m.name, artist: m.from ? `@${m.from}` : 'You' })
@@ -231,7 +258,7 @@ export function stop() {
   if (objectUrl) URL.revokeObjectURL(objectUrl)
   objectUrl = ''
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = null
-  set({ queue: [], index: -1, playing: false, loading: false, time: 0, duration: 0, error: '' })
+  set({ queue: [], index: -1, playing: false, loading: false, prep: -1, time: 0, duration: 0, error: '' })
 }
 
 /** A file was deleted from the library: drop it from the queue, stopping if it was playing. */
@@ -264,6 +291,17 @@ export function usePlayer(): PlayerState {
       return () => void subs.delete(f)
     },
     () => state,
+  )
+}
+
+/** The playing time in seconds. Only the parts of the screen that show it use this. */
+export function usePlayerTime(): number {
+  return useSyncExternalStore(
+    (f) => {
+      clockSubs.add(f)
+      return () => void clockSubs.delete(f)
+    },
+    () => clock,
   )
 }
 

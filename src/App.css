@@ -2529,3 +2529,9 @@ select.sheet-input { appearance: auto; }
 .bubble-avatar { flex: none; width: 30px; height: 30px; align-self: flex-start; }
 .bubble-avatar button { display: block; padding: 0; border: 0; background: none; border-radius: 50%; }
 .profile-add { margin-top: 8px; }
+
+/* getting an .amr recording ready */
+.np-prep { margin: 8px 0 0; text-align: center; font-size: 14px; color: var(--accent, #c42759); }
+.np-prep .muted { display: block; font-size: 12px; margin-top: 4px; }
+.np-prep-bar { display: block; height: 4px; margin: 6px auto 0; max-width: 240px; border-radius: 2px; background: rgba(128,128,128,.25); overflow: hidden; }
+.np-prep-bar span { display: block; height: 100%; background: var(--accent, #c42759); transition: width .2s; }

@@ -4,10 +4,33 @@ import { downloadAudio, isGone, removeAudio, renameLocalAudio, useLibrary } from
 import type { AudioMeta } from '../localdb'
 import { audioAsMessage, canShareAudio, saveToDevice, shareToApp } from '../exportAudio'
 import { ForwardSheet } from './ForwardSheet'
-import { currentTrack, cycleRepeat, next, play, prev, seek, toggle, toggleShuffle, usePlayer } from '../player'
+import { currentTrack, cycleRepeat, next, play, prev, seek, toggle, toggleShuffle, usePlayer, usePlayerTime } from '../player'
 import { fmtDur, fmtSize, shortWhen } from '../time'
 import { usePolling } from '../usePolling'
 import { DotsIcon, DownloadIcon, MusicIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon } from './icons'
+
+function SeekBar({ duration }: { duration: number }) {
+  const time = usePlayerTime()
+  const max = Math.max(1, Math.floor(duration))
+  return (
+    <>
+      <input
+        type="range"
+        className="np-seek"
+        aria-label="Seek"
+        min={0}
+        max={max}
+        value={Math.min(Math.floor(time), max)}
+        onChange={(e) => seek(Number(e.target.value))}
+        style={{ ['--pct' as string]: `${duration > 0 ? (time / duration) * 100 : 0}%` }}
+      />
+      <div className="np-times">
+        <span>{fmtDur(time)}</span>
+        <span>{fmtDur(duration)}</span>
+      </div>
+    </>
+  )
+}
 
 function NowPlaying() {
   const p = usePlayer()
@@ -21,20 +44,16 @@ function NowPlaying() {
       <p className="np-title">{t.title}</p>
       <p className="np-artist">{t.artist}</p>
       {p.error && <p className="error center">{p.error}</p>}
-      <input
-        type="range"
-        className="np-seek"
-        aria-label="Seek"
-        min={0}
-        max={Math.max(1, Math.floor(p.duration))}
-        value={Math.min(Math.floor(p.time), Math.max(1, Math.floor(p.duration)))}
-        onChange={(e) => seek(Number(e.target.value))}
-        style={{ ['--pct' as string]: `${p.duration > 0 ? (p.time / p.duration) * 100 : 0}%` }}
-      />
-      <div className="np-times">
-        <span>{fmtDur(p.time)}</span>
-        <span>{fmtDur(p.duration)}</span>
-      </div>
+      {p.prep >= 0 && (
+        <p className="np-prep" role="status">
+          Getting this recording ready… {Math.round(p.prep * 100)}%
+          <span className="np-prep-bar" aria-hidden="true">
+            <span style={{ width: `${Math.round(p.prep * 100)}%` }} />
+          </span>
+          <span className="muted">First time only. You can keep using the app.</span>
+        </p>
+      )}
+      <SeekBar duration={p.duration} />
       <div className="np-controls">
         <button type="button" className={`icon-btn${p.shuffle ? ' lit' : ''}`} aria-label="Shuffle" aria-pressed={p.shuffle} onClick={toggleShuffle}>
           <ShuffleIcon />
