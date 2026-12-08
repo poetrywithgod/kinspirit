@@ -27,6 +27,7 @@ import { SettingsTab } from './SettingsTab'
 import { syncIncomingMedia } from '../mediaSync'
 import { protectStorage } from '../storage'
 import { usePolling } from '../usePolling'
+import { usePresenceHeartbeat } from '../presence'
 import { refreshAddedMe, clearAddedMe, useAddedMeUnseen } from '../addedMe'
 import { clearConversations, refreshConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
 import { ChatIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
@@ -86,6 +87,7 @@ function Shell({
   }, [])
   const unreadTotal = useUnreadTotal()
   const addedUnseen = useAddedMeUnseen()
+  usePresenceHeartbeat()
   usePolling(refreshAddedMe, 60000)
   useEffect(() => clearAddedMe, [])
   useEffect(() => {

@@ -18,12 +18,15 @@ import {
 } from 'livekit-client'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
+import { decodeVerseMsg, encodeVerseMsg, type Shown } from './bible/verses'
 import { ApiError, type CallPass, answerCall, avatarsFor, inviteToCall, callHost, callPass, callRow, callStatus, endCall, startCallRpc } from './api'
 import { addLocalAudio } from './library'
 import { EXTENSION, LABEL, RECORDER_TYPES, getRecFormat, resolveRecFormat, type RecFormat } from './recfmt'
 import { canEncodeMp3, startMp3, type Mp3Stream } from './mp3'
 
 export type Row = { id: string; name: string; muted: boolean; speaking: boolean; host: boolean; me: boolean; away: boolean; video: boolean; sharing: boolean; avatar: string | null }
+/** A Bible passage being shown to the whole call, and who is showing it. */
+export type ShownVerse = Shown & { by: string; byId: string; at: number }
 export type CallState = {
   phase: 'idle' | 'connecting' | 'live'
   dial: 'none' | 'calling' | 'ringing' // the caller is waiting for the other side
@@ -39,6 +42,7 @@ export type CallState = {
   camOn: boolean
   sharing: boolean // I am sharing my screen
   present: { index: number; count: number } | null // I am showing slides from my phone
+  shown: ShownVerse | null // a Bible passage someone is showing to the call
   canSpeak: boolean
   locked: boolean
   people: Row[]
@@ -70,6 +74,7 @@ const idle: CallState = {
   camOn: false,
   sharing: false,
   present: null,
+  shown: null,
   canSpeak: true,
   locked: false,
   people: [],
@@ -357,6 +362,18 @@ async function openRoom(cid: string): Promise<CallPass> {
       }
       return
     }
+    if (topic === 'verse' && from) {
+      const m = decodeVerseMsg(payload)
+      if (!m) return
+      // While microphones are locked only hosts may take the floor (the same rule as speaking).
+      if (st.locked && roleOf(from) !== 'host') return
+      if (m.t === 'clear') {
+        if (st.shown) set({ shown: null })
+        return
+      }
+      set({ shown: { p: m.p, label: m.label, verses: m.verses, ...(m.cr ? { cr: m.cr } : {}), by: from.name || 'Someone', byId: from.identity, at: Date.now() } })
+      return
+    }
     if (topic !== 'rec') return
     try {
       const d = JSON.parse(new TextDecoder().decode(payload)) as { on: boolean }
@@ -367,6 +384,15 @@ async function openRoom(cid: string): Promise<CallPass> {
   })
   r.on(RoomEvent.ParticipantDisconnected, (p) => {
     awayIds.delete(p.identity)
+    if (st.shown?.byId === p.identity) set({ shown: null }) // the person showing the verse left
+  })
+  // Someone joined while I am showing a verse: show it to them too (messages in a call are not replayed).
+  r.on(RoomEvent.ParticipantConnected, (p) => {
+    const s = st.shown
+    if (!s || s.byId !== r.localParticipant.identity) return
+    void r.localParticipant
+      .publishData(encodeVerseMsg({ t: 'show', p: s.p, label: s.label, verses: s.verses, ...(s.cr ? { cr: s.cr } : {}) }), { reliable: true, topic: 'verse', destinationIdentities: [p.identity] })
+      .catch(() => {})
   })
   r.on(RoomEvent.Disconnected, (reason) => {
     if (room !== r) return
@@ -693,6 +719,34 @@ export function screenTrack(): { track: VideoTrack; identity: string } | undefin
     if (t) return { track: t, identity: p.identity }
   }
   return undefined
+}
+
+// ---------- showing a Bible passage to the call ----------
+
+/** Hosts can always show a verse; everyone else can while they are allowed to speak (so locking microphones also takes the floor). */
+export const canPresentVerse = () => st.phase === 'live' && (st.role === 'host' || st.canSpeak)
+
+/** Shows a passage (with its words) on everyone's call screen. */
+export async function showVerse(s: Shown): Promise<boolean> {
+  if (!room || !canPresentVerse()) {
+    set({ notice: 'Only people who can speak can show a verse right now.' })
+    return false
+  }
+  try {
+    await room.localParticipant.publishData(encodeVerseMsg({ t: 'show', ...s }), { reliable: true, topic: 'verse' })
+    set({ shown: { ...s, by: 'You', byId: room.localParticipant.identity, at: Date.now() } })
+    return true
+  } catch {
+    set({ notice: 'Could not show the verse to the call. Try again.' })
+    return false
+  }
+}
+
+/** Takes the verse off everyone's screen. */
+export async function clearVerse() {
+  if (st.shown) set({ shown: null })
+  if (!room) return
+  await room.localParticipant.publishData(encodeVerseMsg({ t: 'clear' }), { reliable: true, topic: 'verse' }).catch(() => {})
 }
 
 // ---------- host controls ----------

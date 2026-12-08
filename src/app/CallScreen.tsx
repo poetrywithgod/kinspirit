@@ -8,6 +8,9 @@ import {
   showCall,
   canRecordScreen,
   canShareScreen,
+  canPresentVerse,
+  clearVerse,
+  showVerse,
   canPresentFromPhone,
   presentBackCamera,
   presentSlides,
@@ -27,14 +30,18 @@ import {
   type Row,
 } from '../call'
 import { acceptIncoming, declineIncoming, useIncoming } from '../incoming'
-import { listContacts, myId, type Person } from '../api'
+import { listContacts, myId, sendMessage, type Person } from '../api'
+import { newId } from '../forwardMedia'
+import { shareText, type Passage } from '../bible/verses'
+import { BibleSheet } from './BibleSheet'
+import { VerseBanner } from './VerseBanner'
 import { shareMeeting } from '../invite'
 import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
 import { Avatar } from './Avatar'
 import { VideoTile } from './VideoTile'
-import { ChatIcon, CloseIcon, DotsIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon } from './icons'
+import { ChatIcon, CloseIcon, DotsIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon, BookIcon } from './icons'
 
 function useElapsed(since: number) {
   const [now, setNow] = useState(Date.now())
@@ -56,6 +63,9 @@ export function CallLayer() {
   const [addFilter, setAddFilter] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [presentSheet, setPresentSheet] = useState(false)
+  const [bibleOpen, setBibleOpen] = useState(false)
+  const [bibleStart, setBibleStart] = useState<Passage | null>(null)
+  const [hiddenAt, setHiddenAt] = useState(0) // the verse banner I hid for myself
   // The tools panel can fold away so more of the people (or videos) show. The choice is remembered.
   const [dockOpen, setDockOpen] = useState(() => {
     try {
@@ -80,6 +90,11 @@ export function CallLayer() {
     if (hostLive) warmRecorder()
   }, [hostLive])
   const chat = useMeetingChat(c.cid, c.meeting && c.phase === 'live', chatOpen, myId())
+  /** Pastes a verse into this call's chat: the meeting chat for meetings, otherwise the group or private chat. */
+  const shareToChat = async (text: string) => {
+    if (c.meeting) return chat.send(text)
+    await sendMessage({ id: newId(), conversation_id: c.cid, body: text })
+  }
   const openAdd = () => {
     setAddFilter('')
     setAdding([])
@@ -278,6 +293,25 @@ export function CallLayer() {
         </ul>
       )}
 
+      {c.shown && hiddenAt !== c.shown.at && (
+        <VerseBanner
+          shown={c.shown}
+          mine={c.shown.byId === myId()}
+          onOpen={() => {
+            setBibleStart(c.shown!.p)
+            setBibleOpen(true)
+          }}
+          onShare={() => {
+            const s = c.shown!
+            shareToChat(shareText(s.p, s.verses, s.label, c.meeting ? 1000 : 3500))
+              .then(() => setSoon('Shared to the chat.'))
+              .catch(() => setSoon('Could not share. Check your internet.'))
+          }}
+          onHide={() => setHiddenAt(c.shown!.at)}
+          onStop={() => void clearVerse()}
+        />
+      )}
+
       {chatOpen && c.meeting && (
         <MeetingChatPanel title={c.title} messages={chat.messages} me={myId()} onSend={chat.send} onClose={() => setChatOpen(false)} />
       )}
@@ -325,6 +359,18 @@ export function CallLayer() {
           <button type="button" className={`ctl${c.camOn ? ' on' : ''}`} aria-pressed={c.camOn} onClick={() => void toggleCamera()}>
             <VideoIcon />
             <span>{c.camOn ? 'Stop video' : 'Video'}</span>
+          </button>
+          <button
+            type="button"
+            className={`ctl${bibleOpen || c.shown ? ' on' : ''}`}
+            aria-label="Open the Bible"
+            onClick={() => {
+              setBibleStart(null)
+              setBibleOpen(true)
+            }}
+          >
+            <BookIcon />
+            <span>Bible</span>
           </button>
           {isHost && (
             <>
@@ -434,6 +480,20 @@ export function CallLayer() {
             </div>
           </div>
         </div>
+      )}
+
+      {bibleOpen && (
+        <BibleSheet
+          key={bibleStart ? `${bibleStart.v}-${bibleStart.book}-${bibleStart.chapter}-${bibleStart.from}` : 'free'}
+          start={bibleStart}
+          canPresent={canPresentVerse()}
+          showingMine={!!c.shown && c.shown.byId === myId()}
+          shareMax={c.meeting ? 1000 : 3500}
+          onShow={showVerse}
+          onStopShowing={() => void clearVerse()}
+          onShare={shareToChat}
+          onClose={() => setBibleOpen(false)}
+        />
       )}
 
       {adding && (

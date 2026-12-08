@@ -2262,6 +2262,67 @@ returns void language sql security definer set search_path = public as $$
   update public.contact_notices set seen_at = now() where contact_id = auth.uid() and seen_at is null;
 $$;
 
+-- 15i. Who is online ----------------------------------------------------------------------------------
+-- Each open app says "I am here" every 45 seconds (ping_presence). Someone counts as online for 90 seconds
+-- after their last ping. Three choices in Settings: available, busy (shown as busy) and invisible (shown as
+-- offline, with no "last seen"). Only people who share a chat with me can see anyone's status. The columns
+-- cannot be read or written directly: only through the functions below.
+alter table public.profiles add column if not exists presence text not null default 'available';
+do $$ begin
+  alter table public.profiles add constraint profiles_presence_check check (presence in ('available', 'busy', 'invisible'));
+exception when duplicate_object then null; end $$;
+alter table public.profiles add column if not exists last_seen timestamptz;
+
+create or replace function public.ping_presence()
+returns void language sql security definer set search_path = public as $$
+  update public.profiles set last_seen = now()
+  where id = auth.uid() and (last_seen is null or last_seen < now() - interval '20 seconds');
+$$;
+
+create or replace function public.set_presence(new_state text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if new_state is null or new_state not in ('available', 'busy', 'invisible') then raise exception 'bad status'; end if;
+  update public.profiles set presence = new_state, last_seen = now() where id = auth.uid();
+end;
+$$;
+
+create or replace function public.my_presence()
+returns text language sql security definer set search_path = public stable as $$
+  select presence from public.profiles where id = auth.uid();
+$$;
+
+-- "online", "busy" or "offline" for each person I share a chat with (and me). last_seen is null for
+-- people who chose invisible, and for people who have never opened the app.
+create or replace function public.presence_of(ids uuid[])
+returns table (id uuid, state text, last_seen timestamptz)
+language sql security definer set search_path = public stable as $$
+  select p.id,
+         case when p.presence = 'invisible' or p.last_seen is null or p.last_seen < now() - interval '90 seconds' then 'offline'
+              when p.presence = 'busy' then 'busy'
+              else 'online' end,
+         case when p.presence = 'invisible' and p.id <> auth.uid() then null else p.last_seen end
+  from public.profiles p
+  where p.id = any (coalesce(ids, '{}'::uuid[]))
+    and (p.id = auth.uid()
+         or exists (select 1 from public.conversation_members a
+                    join public.conversation_members b on b.conversation_id = a.conversation_id
+                    where a.user_id = auth.uid() and b.user_id = p.id))
+  limit 2000;
+$$;
+
+-- How many people in a chat are online right now (busy people count; invisible ones do not).
+create or replace function public.group_online_count(cid uuid)
+returns table (online int, total int)
+language sql security definer set search_path = public stable as $$
+  select (count(*) filter (where p.presence <> 'invisible' and p.last_seen >= now() - interval '90 seconds'))::int,
+         count(*)::int
+  from public.conversation_members m
+  join public.profiles p on p.id = m.user_id
+  where m.conversation_id = cid and public.is_member(cid);
+$$;
+
 -- 16. Function access (one place, for every function) -----------------------------------------
 -- Only signed-in users may run these.
 do $$
@@ -2291,7 +2352,8 @@ begin
     'group_invite_get(uuid)', 'group_invite_make(uuid, boolean)', 'group_invite_off(uuid)', 'group_invite_preview(text)', 'join_group_by_code(text)',
     'create_community(text, text)', 'my_communities()', 'community_details(uuid)', 'add_community_members(uuid, uuid[])', 'remove_community_member(uuid, uuid)',
     'set_community_role(uuid, uuid, boolean)', 'leave_community(uuid)', 'delete_community(uuid)', 'create_community_group(uuid, text)', 'join_community_group(uuid, uuid)',
-    'added_me()', 'mark_added_seen()'
+    'added_me()', 'mark_added_seen()',
+    'ping_presence()', 'set_presence(text)', 'my_presence()', 'presence_of(uuid[])', 'group_online_count(uuid)'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to authenticated', f);

@@ -28,6 +28,7 @@ import {
 } from '../api'
 import { PatternLayer } from '../PatternLayer'
 import { PhotoCropper } from '../PhotoCropper'
+import { dotOf, presenceText, useGroupOnline, usePresence } from '../presence'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
 import { ContactPicker } from './ContactPicker'
@@ -75,6 +76,8 @@ export function GroupInfo({
   const [link, setLink] = useState<string | null | undefined>(undefined)
   const [linkNote, setLinkNote] = useState('')
   const [about, setAbout] = useState<string | null>(null)
+  const presence = usePresence((members ?? []).map((m) => m.id))
+  const groupOn = useGroupOnline(chat.id)
   const [cover, setCover] = useState<string | null>(chat.avatar ?? null)
   const [draft, setDraft] = useState('')
   const [cropFile, setCropFile] = useState<File | null>(null)
@@ -162,7 +165,7 @@ export function GroupInfo({
           <div className="settings-card group-head">
             <Avatar src={cover} name={chat.name} size={96} group />
             <p className="group-title">{chat.name}</p>
-            <p className="muted">{members ? `${members.length} ${members.length === 1 ? 'member' : 'members'}` : ' '}</p>
+            <p className="muted">{members ? `${members.length} ${members.length === 1 ? 'member' : 'members'}${groupOn ? ` · ${groupOn.online} online` : ''}` : ' '}</p>
             {iAmAdmin && (
               <button
                 type="button"
@@ -352,9 +355,10 @@ export function GroupInfo({
                   aria-label={`View @${m.username}'s profile`}
                   onClick={() => setProfile({ id: m.id, username: m.username, avatar_url: m.avatar_url })}
                 >
-                  <Avatar src={m.avatar_url} name={m.username} />
+                  <Avatar src={m.avatar_url} name={m.username} presence={dotOf(presence.get(m.id))} />
                   <span className="row-main">
                     <span className="row-name">@{m.username}{m.id === me ? ' (you)' : ''}</span>
+                    {presence.get(m.id) && <span className="row-preview">{presenceText(presence.get(m.id)?.state, presence.get(m.id)?.last_seen)}</span>}
                   </span>
                   {m.role === 'admin' && <span className="role">Admin</span>}
                 </button>

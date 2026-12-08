@@ -3,6 +3,7 @@ import { ApiError, generalStatus, myId, pinChat, requestGeneral, type Conversati
 import { refreshConversations, useConversationState } from '../unread'
 import { shortWhen } from '../time'
 import { Avatar } from './Avatar'
+import { dotOf, usePresence } from '../presence'
 import { PinIcon, PlusIcon } from './icons'
 
 export type ChatTarget = { id: string; name: string; avatar: string | null; kind?: 'direct' | 'group'; userId?: string }
@@ -40,6 +41,7 @@ export function ChatsTab({
     }
   }
   const { rows: items, error: listError } = useConversationState()
+  const online = usePresence((items ?? []).filter((c) => c.kind === 'direct' && c.other_id).map((c) => c.other_id as string))
   const [filter, setFilter] = useState<Filter>('all')
   const [find, setFind] = useState('')
   const [actionError, setActionError] = useState('')
@@ -170,7 +172,7 @@ export function ChatsTab({
                   onOpen({ id: c.id, name, avatar: c.other_avatar, kind: c.kind, ...(c.other_id ? { userId: c.other_id } : {}) })
                 }}
               >
-                <Avatar src={c.other_avatar} name={name} group={c.kind === 'group'} />
+                <Avatar src={c.other_avatar} name={name} group={c.kind === 'group'} presence={c.kind === 'direct' ? dotOf(online.get(c.other_id ?? '')) : undefined} />
                 <span className="row-main">
                   <span className="row-top">
                     <span className="row-name">{name}</span>

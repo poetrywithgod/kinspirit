@@ -821,3 +821,13 @@ export const groupShortName = (title: string): string => (title.includes(' · ')
 export type AddedMe = Person & { added_at: string; seen: boolean }
 export const addedMe = () => db.rpc<AddedMe[]>('added_me', {})
 export const markAddedSeen = async () => void (await db.rpc<unknown>('mark_added_seen', {}))
+
+// ---- who is online ----
+export type PresenceChoice = 'available' | 'busy' | 'invisible'
+export type PresenceState = 'online' | 'busy' | 'offline'
+export type PresenceRow = { id: string; state: PresenceState; last_seen: string | null }
+export const pingPresence = async () => void (await db.rpc<unknown>('ping_presence', {}))
+export const setPresence = async (new_state: PresenceChoice) => void (await db.rpc<unknown>('set_presence', { new_state }))
+export const myPresence = () => db.rpc<PresenceChoice>('my_presence', {})
+export const presenceOf = (ids: string[]) => db.rpc<PresenceRow[]>('presence_of', { ids })
+export const groupOnline = async (cid: string) => (await db.rpc<{ online: number; total: number }[]>('group_online_count', { cid }))[0] ?? { online: 0, total: 0 }

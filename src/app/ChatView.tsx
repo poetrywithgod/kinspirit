@@ -7,6 +7,7 @@ import { MediaBubble } from './MediaBubble'
 import { ProfileView } from './ProfileView'
 import { ReportSheet } from './ReportSheet'
 import { QUICK_REACTIONS, STICKER_GROUPS } from '../stickers'
+import { splitScripture } from '../bible/verses'
 import { chatReceipts, listReactions, reactTo, usernamesFor, type Reaction, type Receipts } from '../api'
 import { TicksIcon } from './icons'
 import { useBlocks } from '../blocks'
@@ -1043,9 +1044,17 @@ export function ChatView({
                   <MediaBubble m={m} onView={(src, name, saveIt) => setViewer({ src, name, save: saveIt })} />
                 ) : m.kind === 'sticker' ? (
                   <span className="sticker" aria-label={`Sticker ${m.body}`}>{m.body}</span>
-                ) : (
-                  <span className="bubble-text">{withMentions(m.body)}</span>
-                )}
+                ) : (() => {
+                  const sc = splitScripture(m.body)
+                  return sc ? (
+                    <span className="scripture">
+                      <b className="scripture-ref">📖 {sc.head}</b>
+                      <span className="scripture-text">{sc.text}</span>
+                    </span>
+                  ) : (
+                    <span className="bubble-text">{withMentions(m.body)}</span>
+                  )
+                })()}
                   </>
                 )}
                 {!m.deleted_at && !m.status && (() => {

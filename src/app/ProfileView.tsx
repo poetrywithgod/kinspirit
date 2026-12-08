@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, addContact, listContacts, myId, profileSince, type Person } from '../api'
 import { dropAddedMe } from '../addedMe'
+import { presenceText, usePresence } from '../presence'
 import { useCall } from '../call'
 import { openDirect } from '../openChat'
 import { PatternLayer } from '../PatternLayer'
@@ -26,6 +27,7 @@ export function ProfileView({
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const presence = usePresence(person.id === myId() ? [] : [person.id]).get(person.id)
   const [isContact, setIsContact] = useState<boolean | null>(null)
   const [opening, setOpening] = useState<'' | 'chat' | 'call'>('')
   const inCall = useCall().phase !== 'idle'
@@ -103,6 +105,7 @@ export function ProfileView({
           </span>
         )}
         <h1 className="profile-name">@{person.username}</h1>
+        {presence && <p className={`muted${presence.state === 'online' ? ' profile-live' : ''}`}>{presenceText(presence.state, presence.last_seen)}</p>}
         {!person.avatar_url && <p className="muted">No profile photo yet</p>}
         {joined && <p className="muted">On Kinspirit since {joined}</p>}
         {me !== person.id && !blocked && (
