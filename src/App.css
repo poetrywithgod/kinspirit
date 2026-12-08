@@ -2601,3 +2601,16 @@ select.sheet-input { appearance: auto; }
 .bible .bible-bar-actions .btn { padding: 0 14px; font-size: 14px; }
 .bible .bible-bar-actions .btn.icon-only { width: 44px; padding: 0; }
 .bible .muted { color: color-mix(in srgb, var(--text) 62%, transparent); }
+
+.verse-head { display: flex; align-items: flex-start; gap: 8px; }
+.verse-head .verse-top { flex: 1; min-width: 0; }
+.verse-banner .verse-min { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.12); color: #fff; }
+.verse-banner .verse-min svg { width: 20px; height: 20px; }
+.verse-pill {
+  flex: none; margin: 0 12px 8px; width: calc(100% - 24px); display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  border-radius: 999px; color: #fff; text-align: left; background: rgba(0, 0, 0, 0.38); border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.verse-pill-ref { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--font-body); }
+.verse-pill-ref em { font-style: normal; font-weight: 400; opacity: 0.75; }
+.verse-pill-tap { flex: none; font-size: 12px; opacity: 0.7; }
+.verse-pill .dock-chev svg { width: 18px; height: 18px; }

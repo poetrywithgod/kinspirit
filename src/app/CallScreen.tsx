@@ -65,7 +65,7 @@ export function CallLayer() {
   const [presentSheet, setPresentSheet] = useState(false)
   const [bibleOpen, setBibleOpen] = useState(false)
   const [bibleStart, setBibleStart] = useState<Passage | null>(null)
-  const [hiddenAt, setHiddenAt] = useState(0) // the verse banner I hid for myself
+  const [minAt, setMinAt] = useState(0) // the verse I tucked away (a new verse opens by itself)
   // The tools panel can fold away so more of the people (or videos) show. The choice is remembered.
   const [dockOpen, setDockOpen] = useState(() => {
     try {
@@ -293,10 +293,11 @@ export function CallLayer() {
         </ul>
       )}
 
-      {c.shown && hiddenAt !== c.shown.at && (
+      {c.shown && (
         <VerseBanner
           shown={c.shown}
           mine={c.shown.byId === myId()}
+          minimised={minAt === c.shown.at}
           onOpen={() => {
             setBibleStart(c.shown!.p)
             setBibleOpen(true)
@@ -307,7 +308,7 @@ export function CallLayer() {
               .then(() => setSoon('Shared to the chat.'))
               .catch(() => setSoon('Could not share. Check your internet.'))
           }}
-          onHide={() => setHiddenAt(c.shown!.at)}
+          onToggleMin={() => setMinAt((m) => (m === c.shown!.at ? 0 : c.shown!.at))}
           onStop={() => void clearVerse()}
         />
       )}
