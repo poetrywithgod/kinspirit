@@ -105,6 +105,7 @@ let peerSeen = false
 let peerGone = 0
 let wake: WakeLockSentinel | null = null
 let micWanted = false // I want my mic on (not switched off by me)
+const silenced = new Set<string>() // people I turned down just for me
 const awayIds = new Set<string>() // people who switched to another app (their phone pauses their mic)
 let rejoining = false
 const stopWatch = () => window.clearInterval(watchTimer)
@@ -207,6 +208,7 @@ function cleanup(reason = '') {
   stopMixer(true)
   audioEls.forEach((el) => el.remove())
   audioEls.clear()
+  silenced.clear()
   stopPresenting()
   const r = room
   room = null
@@ -384,6 +386,7 @@ async function openRoom(cid: string): Promise<CallPass> {
   })
   r.on(RoomEvent.ParticipantDisconnected, (p) => {
     awayIds.delete(p.identity)
+    silenced.delete(p.identity)
     if (st.shown?.byId === p.identity) set({ shown: null }) // the person showing the verse left
   })
   // Someone joined while I am showing a verse: show it to them too (messages in a call are not replayed).
@@ -751,7 +754,19 @@ export async function clearVerse() {
 
 // ---------- host controls ----------
 
-export async function hostAction(action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove', identity?: string) {
+/** Is this person turned down for me only? (others still hear them) */
+export const isSilencedForMe = (identity: string) => silenced.has(identity)
+
+/** Turns one person's sound off or on just for me. Nobody else is affected, and it is not recorded as a host action. */
+export function silenceForMe(identity: string, on: boolean) {
+  const p = room?.remoteParticipants.get(identity)
+  if (!p) return
+  p.setVolume(on ? 0 : 1)
+  if (on) silenced.add(identity)
+  else silenced.delete(identity)
+}
+
+export async function hostAction(action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute', identity?: string) {
   if (!st.cid || st.role !== 'host') return
   try {
     await callHost(st.cid, action, identity)
@@ -763,7 +778,9 @@ export async function hostAction(action: 'mute_all' | 'lock_all' | 'unlock_all' 
             ? 'Microphones locked. Only hosts can speak.'
             : action === 'unlock_all'
               ? 'Microphones unlocked.'
-              : 'Person removed.',
+              : action === 'mute'
+                ? 'Muted.'
+                : 'Person removed.',
     })
   } catch (e) {
     set({ notice: e instanceof ApiError ? e.message : 'That did not work. Try again.' })
@@ -809,12 +826,15 @@ export const canRecordScreen = () =>
   typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
 /** Loads the MP3 encoder in the background, so pressing Record does not have to wait for it. */
+/** Hosts can record any call. In a one-on-one call either person can (the other person is told, and sees a recording banner). */
+export const canRecordCall = () => st.role === 'host' || (st.direct && !st.meeting)
+
 export function warmRecorder() {
   void import('@breezystack/lamejs').catch(() => undefined)
 }
 
 export async function startRecording(what: 'audio' | 'screen' = 'audio') {
-  if (!room || st.role !== 'host' || mixer || mp3 || st.recording || st.recStarting) return
+  if (!room || !canRecordCall() || mixer || mp3 || st.recording || st.recStarting) return
   set({ recStarting: true }) // the button answers at once; the recorder finishes starting behind it
   try {
     await startRecordingNow(what)

@@ -27,21 +27,22 @@ import {
   toggleCamera,
   videoTrackOf,
   useCall,
-  type Row,
 } from '../call'
 import { acceptIncoming, declineIncoming, useIncoming } from '../incoming'
 import { listContacts, myId, sendMessage, type Person } from '../api'
+import { openDirect } from '../openChat'
 import { newId } from '../forwardMedia'
 import { shareText, type Passage } from '../bible/verses'
 import { BibleSheet } from './BibleSheet'
 import { VerseBanner } from './VerseBanner'
+import { ParticipantSheet } from './ParticipantSheet'
 import { shareMeeting } from '../invite'
 import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
 import { Avatar } from './Avatar'
 import { VideoTile } from './VideoTile'
-import { ChatIcon, CloseIcon, DotsIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon, BookIcon } from './icons'
+import { ChatIcon, CloseIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon, BookIcon } from './icons'
 
 function useElapsed(since: number) {
   const [now, setNow] = useState(Date.now())
@@ -57,7 +58,7 @@ function useElapsed(since: number) {
 export function CallLayer() {
   const c = useCall()
   const secs = useElapsed(c.startedAt)
-  const [menu, setMenu] = useState<Row | null>(null)
+  const [whoId, setWhoId] = useState('') // the person whose card I tapped
   const [soon, setSoon] = useState('')
   const [adding, setAdding] = useState<Person[] | null>(null)
   const [addFilter, setAddFilter] = useState('')
@@ -85,10 +86,10 @@ export function CallLayer() {
   }
   const picker = useRef<HTMLInputElement>(null)
   const [starting, setStarting] = useState<'audio' | 'screen'>('audio') // which Record button was pressed
-  const hostLive = c.phase === 'live' && c.role === 'host'
+  const recLive = c.phase === 'live' && (c.role === 'host' || (c.direct && !c.meeting))
   useEffect(() => {
-    if (hostLive) warmRecorder()
-  }, [hostLive])
+    if (recLive) warmRecorder()
+  }, [recLive])
   const chat = useMeetingChat(c.cid, c.meeting && c.phase === 'live', chatOpen, myId())
   /** Pastes a verse into this call's chat: the meeting chat for meetings, otherwise the group or private chat. */
   const shareToChat = async (text: string) => {
@@ -105,6 +106,11 @@ export function CallLayer() {
     document.documentElement.classList.toggle('in-call', c.phase !== 'idle' && !c.open)
     return () => document.documentElement.classList.remove('in-call')
   }, [c.phase, c.open])
+
+  // If the person I opened leaves the call, close their sheet.
+  useEffect(() => {
+    if (whoId && !c.people.some((p) => p.id === whoId)) setWhoId('')
+  }, [whoId, c.people])
 
   useEffect(() => {
     if (!soon) return
@@ -144,6 +150,7 @@ export function CallLayer() {
   }
 
   const isHost = c.role === 'host'
+  const canRec = isHost || (c.direct && !c.meeting) // in a one-on-one call, both people can record
   const other = c.people.find((p) => !p.me)
   const connecting = c.phase === 'connecting'
   const withVideo = c.people.filter((p) => p.video && videoTrackOf(p.id))
@@ -240,7 +247,13 @@ export function CallLayer() {
           <div className={`duo-avatar${other?.speaking ? ' speaking' : ''}${c.dial !== 'none' || connecting ? ' calling' : ''}`}>
             <span className="duo-ring" aria-hidden="true" />
             <span className="duo-ring r2" aria-hidden="true" />
-            <Avatar src={other?.avatar ?? null} name={c.title.replace(/^@/, '')} size={132} />
+            {other ? (
+              <button type="button" className="duo-hit" aria-label={`${c.title}: profile and options`} onClick={() => setWhoId(other.id)}>
+                <Avatar src={other.avatar ?? null} name={c.title.replace(/^@/, '')} size={132} />
+              </button>
+            ) : (
+              <Avatar src={null} name={c.title.replace(/^@/, '')} size={132} />
+            )}
           </div>
           <p className="duo-name">{c.title}</p>
           <p className="duo-state">
@@ -269,24 +282,21 @@ export function CallLayer() {
               <span className={`mic-badge${p.muted ? ' off' : ''}`} aria-label={p.muted ? 'Muted' : 'Mic on'}>
                 {p.muted ? <MicOffIcon /> : <MicIcon />}
               </span>
-              {isHost && !p.me && (
-                <button type="button" className="card-more" aria-label={`Options for ${p.name}`} onClick={() => setMenu(p)}>
-                  <DotsIcon />
-                </button>
-              )}
-              <span className="card-avatar">
-                <span className="card-ring" aria-hidden="true" />
-                <Avatar src={p.avatar} name={p.name} size={68} />
-              </span>
-              <span className="card-name">
-                @{p.name}
-                {p.me ? ' (you)' : ''}
-              </span>
-              <span className="card-tags">
-                {p.host && <span className="role small">Host</span>}
-                {p.away && <span className="role small away">In another app</span>}
-                {p.speaking && !p.muted && <span className="talking">Talking</span>}
-              </span>
+              <button type="button" className="card-hit" aria-label={`@${p.name}${p.me ? ' (you)' : ''}: profile and options`} onClick={() => setWhoId(p.id)}>
+                <span className="card-avatar">
+                  <span className="card-ring" aria-hidden="true" />
+                  <Avatar src={p.avatar} name={p.name} size={68} />
+                </span>
+                <span className="card-name">
+                  @{p.name}
+                  {p.me ? ' (you)' : ''}
+                </span>
+                <span className="card-tags">
+                  {p.host && <span className="role small">Host</span>}
+                  {p.away && <span className="role small away">In another app</span>}
+                  {p.speaking && !p.muted && <span className="talking">Talking</span>}
+                </span>
+              </button>
             </li>
           ))}
           {connecting && <li className="muted center">Joining…</li>}
@@ -373,7 +383,7 @@ export function CallLayer() {
             <BookIcon />
             <span>Bible</span>
           </button>
-          {isHost && (
+          {canRec && (
             <>
               <button
                 type="button"
@@ -403,7 +413,7 @@ export function CallLayer() {
                   <span>{c.recording && c.recKind === 'screen' ? 'Stop' : c.recStarting && starting === 'screen' ? 'Starting…' : 'Rec screen'}</span>
                 </button>
               )}
-              {!c.direct && (
+              {isHost && !c.direct && (
                 <>
                   <button type="button" className="ctl" onClick={() => void hostAction('mute_all')}>
                     <MicOffIcon />
@@ -526,22 +536,18 @@ export function CallLayer() {
         </div>
       )}
 
-      {menu && (
-        <div className="sheet-wrap" onClick={() => setMenu(null)}>
-          <div className="sheet" role="dialog" onClick={(e) => e.stopPropagation()}>
-            <p className="sheet-title">@{menu.name}</p>
-            <button
-              type="button"
-              className="menu-item danger"
-              onClick={() => {
-                void hostAction('remove', menu.id)
-                setMenu(null)
-              }}
-            >
-              Remove from call
-            </button>
-          </div>
-        </div>
+      {whoId && c.people.some((p) => p.id === whoId) && (
+        <ParticipantSheet
+          key={whoId}
+          p={c.people.find((p) => p.id === whoId)!}
+          iAmHost={isHost}
+          direct={c.direct}
+          onMessage={async (who) => {
+            await openDirect(who)
+            showCall(false) // tuck the call away so the chat shows; the call carries on
+          }}
+          onClose={() => setWhoId('')}
+        />
       )}
     </div>
   )

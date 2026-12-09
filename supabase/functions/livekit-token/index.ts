@@ -117,6 +117,18 @@ Deno.serve(async (req) => {
       return json({ ok: true })
     }
 
+    if (action === 'mute') {
+      const who = String(body.identity ?? '')
+      if (!who || who === me) return json({ error: 'Choose someone else to mute.' }, 400)
+      const target = (await participants()).find((p) => p.identity === who)
+      if (target && roleOf(target.metadata) !== 'host') {
+        for (const t of target.tracks) {
+          if (t.type === TrackType.AUDIO && !t.muted) await svc.mutePublishedTrack(room, who, t.sid, true)
+        }
+      }
+      return json({ ok: true })
+    }
+
     return json({ error: 'Unknown action.' }, 400)
   } catch (e) {
     console.error(e)

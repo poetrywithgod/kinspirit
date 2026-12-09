@@ -484,6 +484,20 @@ export async function listIncomingMedia(days = 30): Promise<Message[]> {
 }
 export const deleteServerFile = (path: string) => storage.deleteFile(path)
 
+/** What a chat's "Media, links and docs" screen lists. */
+export type MediaGroup = 'media' | 'docs' | 'links'
+
+/**
+ * One page (60) of a chat's photos and videos, documents and audio files, or messages that may hold links, newest first.
+ * Pass the `created_at` of the last row you have as `before` to get the next page. Links are checked again on the phone.
+ */
+export async function listChatMedia(cid: string, group: MediaGroup, before?: string, limit = 60): Promise<Message[]> {
+  if (!UUID_RE.test(cid)) return []
+  const kinds = group === 'media' ? 'kind=in.(image,video)' : group === 'docs' ? 'kind=in.(file,audio)' : 'kind=eq.text&or=(body.ilike.*http*,body.ilike.*www.*)'
+  const page = before ? `&created_at=lt.${encodeURIComponent(before)}` : ''
+  return db.select<Message>(`messages?conversation_id=eq.${cid}&deleted_at=is.null&${kinds}${page}&order=created_at.desc&limit=${limit}&select=${MESSAGE_COLUMNS}`)
+}
+
 
 // ---- groups ----
 export type GroupMember = { id: string; username: string; avatar_url: string | null; role: 'admin' | 'member' }
@@ -561,7 +575,7 @@ export type CallPass = { url: string; token: string; role: 'host' | 'member'; lo
 export const callPass = (cid: string) => functions.invoke<CallPass>('livekit-token', { action: 'join', cid })
 export const callStatus = (cid: string) =>
   functions.invoke<{ active: boolean; count: number }>('livekit-token', { action: 'status', cid })
-export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove', identity?: string) =>
+export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute', identity?: string) =>
   functions.invoke<{ ok: boolean }>('livekit-token', { action, cid, identity })
 
 

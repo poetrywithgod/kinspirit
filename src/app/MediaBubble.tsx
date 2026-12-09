@@ -6,7 +6,7 @@ import { fmtDur, fmtSize } from '../time'
 import { DownloadIcon, PlayIcon } from './icons'
 
 /** The picture, video or file itself, loaded from this phone. */
-function useBlobUrl(id: string, have: boolean) {
+export function useBlobUrl(id: string, have: boolean) {
   const [url, setUrl] = useState('')
   useEffect(() => {
     if (!have) {

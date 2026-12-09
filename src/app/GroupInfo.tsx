@@ -32,10 +32,11 @@ import { dotOf, presenceText, useGroupOnline, usePresence } from '../presence'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
 import { ContactPicker } from './ContactPicker'
-import { BackIcon, DotsIcon, PlusIcon } from './icons'
+import { BackIcon, DotsIcon, ImageIcon, PlusIcon } from './icons'
 import { shortWhen } from '../time'
 import { copyGroupLink, groupLink, shareGroup } from '../invite'
 import { ProfileView } from './ProfileView'
+import { ChatMedia } from './ChatMedia'
 
 type Sheet =
   | { kind: 'member'; m: GroupMember }
@@ -81,6 +82,7 @@ export function GroupInfo({
   const [cover, setCover] = useState<string | null>(chat.avatar ?? null)
   const [draft, setDraft] = useState('')
   const [cropFile, setCropFile] = useState<File | null>(null)
+  const [showMedia, setShowMedia] = useState(false)
 
   useEffect(() => {
     groupInfo(chat.id)
@@ -150,6 +152,8 @@ export function GroupInfo({
       setBusy(false)
     }
   }
+
+  if (showMedia) return <ChatMedia chatId={chat.id} title={chat.name} onBack={() => setShowMedia(false)} />
 
   return (
     <div className="chat page">
@@ -222,6 +226,13 @@ export function GroupInfo({
           </div>
 
           {error && <p className="error center">{error}</p>}
+
+          <button type="button" className="row add-row" onClick={() => setShowMedia(true)}>
+            <span className="track-art" aria-hidden="true">
+              <ImageIcon />
+            </span>
+            <span className="row-name">Media, links and docs</span>
+          </button>
 
           {(iAmAdmin || !rules?.only_admins_add) && (
           <button
