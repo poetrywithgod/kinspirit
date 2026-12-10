@@ -29,14 +29,14 @@ import {
   useCall,
 } from '../call'
 import { acceptIncoming, declineIncoming, useIncoming } from '../incoming'
-import { listContacts, myId, sendMessage, type Person } from '../api'
+import { ApiError, callLinkMake, listContacts, myId, sendMessage, type Person } from '../api'
 import { openDirect } from '../openChat'
 import { newId } from '../forwardMedia'
 import { shareText, type Passage } from '../bible/verses'
 import { BibleSheet } from './BibleSheet'
 import { VerseBanner } from './VerseBanner'
 import { ParticipantSheet } from './ParticipantSheet'
-import { shareMeeting } from '../invite'
+import { callLink, shareCallLink, shareMeeting } from '../invite'
 import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
@@ -96,7 +96,34 @@ export function CallLayer() {
     if (c.meeting) return chat.send(text)
     await sendMessage({ id: newId(), conversation_id: c.cid, body: text })
   }
+  const [linkBusy, setLinkBusy] = useState(false)
+  const [linkMsg, setLinkMsg] = useState('')
+  /** The call link: copy it, share it with the phone's share menu, or make a new one (the old one then stops working). */
+  const callLinkAction = async (what: 'copy' | 'share' | 'new') => {
+    if (linkBusy) return
+    setLinkBusy(true)
+    setLinkMsg('')
+    try {
+      const code = await callLinkMake(c.cid, what === 'new')
+      const r = await shareCallLink(c.title, code, what === 'share' ? 'share' : 'copy')
+      setLinkMsg(
+        r === 'failed' && what === 'share'
+          ? ''
+          : r === 'failed'
+            ? `Copy this link: ${callLink(code)}`
+            : what === 'new'
+              ? 'New link copied. The old one no longer works.'
+              : r === 'shared'
+                ? 'Link shared.'
+                : 'Link copied. Paste it anywhere.',
+      )
+    } catch (e) {
+      setLinkMsg(e instanceof ApiError && e.message ? e.message : 'Could not make the link. Check your internet.')
+    }
+    setLinkBusy(false)
+  }
   const openAdd = () => {
+    setLinkMsg('')
     setAddFilter('')
     setAdding([])
     listContacts().then(setAdding).catch(() => setSoon('Could not load your contacts.'))
@@ -312,7 +339,7 @@ export function CallLayer() {
             setBibleStart(c.shown!.p)
             setBibleOpen(true)
           }}
-          onShare={() => {
+          onShare={c.guest ? undefined : () => {
             const s = c.shown!
             shareToChat(shareText(s.p, s.verses, s.label, c.meeting ? 1000 : 3500))
               .then(() => setSoon('Shared to the chat.'))
@@ -340,6 +367,7 @@ export function CallLayer() {
             <SpeakerIcon />
             <span>Speaker</span>
           </button>
+          {!c.guest && (
           <button
             type="button"
             className="ctl"
@@ -351,6 +379,7 @@ export function CallLayer() {
             <AddPersonIcon />
             <span>{c.meeting ? 'Invite' : 'Add'}</span>
           </button>
+          )}
           {c.meeting && (
             <button type="button" className="ctl chat-ctl" onClick={() => setChatOpen(true)}>
               <ChatIcon />
@@ -502,7 +531,7 @@ export function CallLayer() {
           shareMax={c.meeting ? 1000 : 3500}
           onShow={showVerse}
           onStopShowing={() => void clearVerse()}
-          onShare={shareToChat}
+          onShare={c.guest ? undefined : shareToChat}
           onClose={() => setBibleOpen(false)}
         />
       )}
@@ -511,6 +540,25 @@ export function CallLayer() {
         <div className="sheet-wrap" onClick={() => setAdding(null)}>
           <div className="sheet" role="dialog" aria-label="Add someone to the call" onClick={(e) => e.stopPropagation()}>
             <p className="sheet-title">Add someone to this call</p>
+            <div className="call-link">
+              <p className="muted">Or send a link. Anyone who opens it can join this call.</p>
+              <div className="call-link-btns">
+                <button type="button" className="btn btn-quiet" disabled={linkBusy} onClick={() => void callLinkAction('copy')}>
+                  Copy link
+                </button>
+                <button type="button" className="btn btn-quiet" disabled={linkBusy} onClick={() => void callLinkAction('share')}>
+                  Share…
+                </button>
+              </div>
+              {linkMsg && (
+                <p className="muted" role="status">
+                  {linkMsg}
+                </p>
+              )}
+              <button type="button" className="link-btn" disabled={linkBusy} onClick={() => void callLinkAction('new')}>
+                Make a new link (the old one stops working)
+              </button>
+            </div>
             <input className="sheet-input" placeholder="Search your contacts" value={addFilter} onChange={(e) => setAddFilter(e.target.value)} />
             <ul className="add-list">
               {adding

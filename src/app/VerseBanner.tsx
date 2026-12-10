@@ -19,7 +19,7 @@ export function VerseBanner({
   mine: boolean
   minimised: boolean
   onOpen: () => void
-  onShare: () => void
+  onShare?: () => void
   onToggleMin: () => void
   onStop: () => void
 }) {
@@ -66,9 +66,11 @@ export function VerseBanner({
         <button type="button" onClick={onOpen}>
           Open chapter
         </button>
-        <button type="button" onClick={onShare}>
-          Share to chat
-        </button>
+        {onShare && (
+          <button type="button" onClick={onShare}>
+            Share to chat
+          </button>
+        )}
         {mine && (
           <button type="button" onClick={onStop}>
             Stop showing

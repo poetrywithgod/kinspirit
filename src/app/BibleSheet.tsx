@@ -15,7 +15,7 @@ type Props = {
   shareMax: number // longest message the chat accepts
   onShow: (s: Shown) => Promise<boolean>
   onStopShowing: () => void
-  onShare: (text: string) => Promise<void>
+  onShare?: (text: string) => Promise<void> // left out when this person cannot post in the chat (a guest of a call link)
   onClose: () => void
 }
 
@@ -176,7 +176,7 @@ export function BibleSheet({ start, canPresent, showingMine, shareMax, onShow, o
     if (ok) setNote('Showing to everyone in the call.')
   }
   const share = async () => {
-    if (!passage || !data || picked.length === 0) return
+    if (!onShare || !passage || !data || picked.length === 0) return
     if (picked.length > MAX_SHARE_VERSES) return setNote(`Pick up to ${MAX_SHARE_VERSES} verses to share.`)
     setBusy(true)
     try {
@@ -332,9 +332,11 @@ export function BibleSheet({ start, canPresent, showingMine, shareMax, onShow, o
               ) : (
                 <span className="muted bible-locked">Mics are locked, so only hosts can show verses.</span>
               )}
-              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void share()}>
-                Share to chat
-              </button>
+              {onShare && (
+                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void share()}>
+                  Share to chat
+                </button>
+              )}
               <button type="button" className="btn btn-quiet icon-only" aria-label="Copy" onClick={() => void copy()}>
                 <CopyIcon />
               </button>

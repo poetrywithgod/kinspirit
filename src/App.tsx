@@ -10,7 +10,7 @@ import { ForgotPassword } from './screens/ForgotPassword'
 import { PasswordField } from './PasswordField'
 import { LockScreen } from './app/LockScreen'
 import { LOCK_AFTER_MS, disableLock, lockEnabledFor } from './appLock'
-import { pendingGroup, pendingInvite, pendingMeeting } from './invite'
+import { pendingCall, pendingGroup, pendingInvite, pendingMeeting } from './invite'
 import { COUNTRIES, flag, guessCountry, normalizePhone, type Country } from './phone'
 
 type Screen =
@@ -54,6 +54,7 @@ function Welcome({
           </p>
         )}
         {pendingMeeting() && <p className="invite-line">You were invited to a meeting. Sign up or log in to join it.</p>}
+        {pendingCall() && <p className="invite-line">You were invited to a call. Sign up or log in to join it.</p>}
         {pendingGroup() && <p className="invite-line">You were invited to join a group. Sign up or log in to join it.</p>}
         {notice && (
           <p className="notice" role="alert">

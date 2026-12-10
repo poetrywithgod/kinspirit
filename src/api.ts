@@ -780,6 +780,8 @@ export const createWorkspaceChannel = (wid: string, cname: string) => ws<string>
 export type GroupPreview = { conversation_id: string; title: string; members: number; already: boolean }
 
 const LINK_ERRORS: [string, string][] = [
+  ['link_expired', 'This call link has expired. Ask the person for a new one.'],
+  ['link_members_only', 'Only people in this chat can make a call link.'],
   ['no_link_general', 'This group cannot have an invite link. People ask to join it instead.'],
   ['invalid_link', 'This invite link is not valid any more. Ask for a new one.'],
   ['group is full', 'This group is full (2,000 people).'],
@@ -807,6 +809,19 @@ export const groupInviteMake = (cid: string, fresh = false) => linkCall<string>(
 export const groupInviteOff = async (cid: string) => void (await linkCall<unknown>('group_invite_off', { cid }))
 export const groupInvitePreview = async (link_code: string): Promise<GroupPreview | null> =>
   (await linkCall<GroupPreview[]>('group_invite_preview', { link_code }))[0] ?? null
+// ---- call links ----
+export type CallLinkPreview = { title: string; by: string | null; kind: 'direct' | 'group' }
+export type CallLinkJoin = { conversation_id: string; title: string; kind: 'direct' | 'group'; guest: boolean }
+
+/** The link code for this call (made on first use, kept for 12 hours). `fresh` stops the old link and makes a new one. */
+export const callLinkMake = (cid: string, fresh = false) => linkCall<string>('call_link_make', { cid, fresh })
+export const callLinkPreview = async (link_code: string): Promise<CallLinkPreview | null> =>
+  (await linkCall<CallLinkPreview[]>('call_link_preview', { link_code }))[0] ?? null
+export const joinCallByLink = async (link_code: string): Promise<CallLinkJoin> => {
+  const r = (await linkCall<CallLinkJoin[]>('join_call_by_link', { link_code }))[0]
+  if (!r) throw new ApiError('invite', 'This call link has expired. Ask the person for a new one.')
+  return r
+}
 export const joinGroupByCode = (link_code: string) => linkCall<string>('join_group_by_code', { link_code })
 
 

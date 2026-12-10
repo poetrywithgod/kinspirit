@@ -167,3 +167,64 @@ export async function copyGroupLink(code: string): Promise<boolean> {
     return false
   }
 }
+
+// ---- call links: https://kinspirit.vercel.app/c/<code> ----
+const CKEY = 'kinspirit.calllink'
+const CCODE = /^[0-9a-f]{24}$/i
+
+export const callLink = (code: string) => `${location.origin}/c/${code}`
+
+export const callCodeFrom = (pathname: string): string | null => {
+  const m = pathname.match(/^\/c\/([0-9a-fA-F]{24})\/?$/)
+  return m && CCODE.test(m[1]) ? m[1].toLowerCase() : null
+}
+
+/** Called once at start: remembers which call the link was for, so it survives signing up or logging in. */
+export function captureCall(): void {
+  try {
+    const code = callCodeFrom(location.pathname)
+    if (code) {
+      localStorage.setItem(CKEY, code)
+      history.replaceState(null, '', '/')
+    }
+  } catch {
+    /* storage blocked: the link just opens the app */
+  }
+}
+export function pendingCall(): string | null {
+  try {
+    const c = localStorage.getItem(CKEY)
+    return c && CCODE.test(c) ? c : null
+  } catch {
+    return null
+  }
+}
+export function clearPendingCall(): void {
+  try {
+    localStorage.removeItem(CKEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Copies the call link ('copy') or opens the phone's share sheet ('share', falling back to copying). */
+export async function shareCallLink(title: string, code: string, how: 'copy' | 'share'): Promise<'shared' | 'copied' | 'failed'> {
+  const url = callLink(code)
+  const text = `Join my call on Kinspirit${title ? ` (${title})` : ''}: ${url}`
+  if (how === 'share') {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Kinspirit call', text, url })
+        return 'shared'
+      }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return 'failed'
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(how === 'copy' ? url : text)
+    return 'copied'
+  } catch {
+    return 'failed'
+  }
+}

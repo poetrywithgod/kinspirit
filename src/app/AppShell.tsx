@@ -2,8 +2,10 @@ import { startRealtime, stopRealtime } from '../realtime'
 import { useEffect, useRef, useState } from 'react'
 import { refreshBlocks } from '../blocks'
 import { ApiError, listConversations, markDelivered, myId, profileByUsername, startChat, type Person } from '../api'
-import { clearInvite, clearPendingGroup, clearPendingMeeting, pendingGroup, pendingInvite, pendingMeeting } from '../invite'
+import { clearInvite, clearPendingCall, clearPendingGroup, clearPendingMeeting, pendingCall, pendingGroup, pendingInvite, pendingMeeting } from '../invite'
 import { JoinGroupSheet } from './JoinGroupSheet'
+import { JoinCallSheet } from './JoinCallSheet'
+import { joinCall } from '../call'
 import { ProfileView } from './ProfileView'
 import { registerChatOpener } from '../openChat'
 import { resyncPush } from '../push'
@@ -120,6 +122,11 @@ function Shell({
   useEffect(() => {
     if (groupCode) clearPendingGroup()
   }, [groupCode])
+  // Someone sent me a call link: show whose call it is and let me join.
+  const [callCode, setCallCode] = useState<string | null>(() => pendingCall())
+  useEffect(() => {
+    if (callCode) clearPendingCall()
+  }, [callCode])
   // A page refresh should not end a call: go back into it.
   useEffect(() => {
     void resumeCall()
@@ -208,6 +215,16 @@ function Shell({
       }}
     />
   )
+  const callView = callCode && (
+    <JoinCallSheet
+      code={callCode}
+      onClose={() => setCallCode(null)}
+      onJoin={(j) => {
+        setCallCode(null)
+        void joinCall({ id: j.conversation_id, name: j.title, kind: j.kind }, { guest: j.guest })
+      }}
+    />
+  )
   const joinView = groupCode && (
     <JoinGroupSheet
       code={groupCode}
@@ -231,7 +248,7 @@ function Shell({
         }}
       />
     )
-  if (chat) return <>{inviteView}{joinView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat((c) => (c ? { ...c, name } : c))} onPhoto={(url) => { setChat((c) => (c ? { ...c, avatar: url } : c)); refreshConversations() }} /></>
+  if (chat) return <>{inviteView}{joinView}{callView}<ChatView key={chat.id} chat={chat} shared={handOver} onSharedUsed={() => setHandOver(null)} onBack={() => setChat(null)} onRenamed={(name) => setChat((c) => (c ? { ...c, name } : c))} onPhoto={(url) => { setChat((c) => (c ? { ...c, avatar: url } : c)); refreshConversations() }} /></>
   if (newGroup)
     return (
       <NewGroup
@@ -249,6 +266,7 @@ function Shell({
       <PatternLayer />
       {inviteView}
       {joinView}
+      {callView}
       <header className="topbar">
         <div className="brand" role="img" aria-label="Kinspirit">
           <span className="brand-mark" />
