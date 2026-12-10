@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ApiError, addContact, listContacts, myId, profileSince, type Person } from '../api'
+import { ApiError, addContact, listContacts, myId, profileDetails, type Person } from '../api'
 import { dropAddedMe } from '../addedMe'
 import { hostAction, isSilencedForMe, silenceForMe, type Row } from '../call'
 import { Avatar } from './Avatar'
@@ -28,6 +28,7 @@ export function ParticipantSheet({
   const person: Person = { id: p.id, username: p.name, avatar_url: p.avatar }
   const [isFriend, setIsFriend] = useState<boolean | null>(null)
   const [since, setSince] = useState('')
+  const [bio, setBio] = useState('')
   const [photo, setPhoto] = useState(false)
   const [profile, setProfile] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -36,13 +37,17 @@ export function ParticipantSheet({
   const [err, setErr] = useState('')
 
   useEffect(() => {
-    if (me) return
     let dead = false
-    listContacts()
-      .then((rows) => !dead && setIsFriend(rows.some((c) => c.id === p.id)))
-      .catch(() => undefined)
-    profileSince(p.id)
-      .then((d) => !dead && d && setSince(new Date(d).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })))
+    if (!me)
+      listContacts()
+        .then((rows) => !dead && setIsFriend(rows.some((c) => c.id === p.id)))
+        .catch(() => undefined)
+    profileDetails(p.id)
+      .then((d) => {
+        if (dead) return
+        if (d.since) setSince(new Date(d.since).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))
+        if (d.bio) setBio(d.bio)
+      })
       .catch(() => undefined)
     return () => {
       dead = true
@@ -94,6 +99,7 @@ export function ParticipantSheet({
               {p.away && <span className="role small away">In another app</span>}
               {isFriend === true && <span className="role small">Friend</span>}
             </p>
+            {bio && <p className="psheet-bio">{bio}</p>}
             {since && <p className="muted psheet-since">On Kinspirit since {since}</p>}
           </div>
 

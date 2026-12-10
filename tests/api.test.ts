@@ -135,3 +135,79 @@ describe('profile photos for the call screen', () => {
     expect(api.groupShortName('Plain')).toBe('Plain')
   })
 })
+
+describe('bio', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem(STORE_KEY, JSON.stringify(session))
+    reloadSession()
+  })
+
+  it('tidies a bio and keeps it to 300 characters', () => {
+    expect(api.cleanBio('  Hello\r\n\r\n\r\n\r\nworld \u0000\u200b  ')).toBe('Hello\n\nworld')
+    expect(api.cleanBio('x'.repeat(500))).toHaveLength(300)
+    expect(api.cleanBio('   ')).toBe('')
+  })
+
+  it('saves the cleaned bio, and an empty one removes it', async () => {
+    fetchReturns(200, [])
+    expect(await api.setMyBio('  Teacher  ')).toBe('Teacher')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ bio: 'Teacher' })
+    expect(calls[0].url).toContain('profiles?id=eq.me')
+    await api.setMyBio('   ')
+    expect(JSON.parse(String(calls[1]?.init?.body ?? calls[0].init?.body))).toEqual({ bio: null })
+  })
+
+  it('still shows the join date when the bio column does not exist yet', async () => {
+    let n = 0
+    vi.stubGlobal('fetch', async () => {
+      n++
+      return n === 1
+        ? new Response(JSON.stringify({ code: '42703', message: 'column profiles.bio does not exist' }), { status: 400, headers: { 'content-type': 'application/json' } })
+        : new Response(JSON.stringify([{ created_at: '2026-01-02T00:00:00Z' }]), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    expect(await api.profileDetails('u1')).toEqual({ since: '2026-01-02T00:00:00Z', bio: null })
+  })
+})
+
+describe('deleting my account', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem(STORE_KEY, JSON.stringify(session))
+    reloadSession()
+  })
+
+  const server = (opts: { storageFails?: boolean; files?: number }) => {
+    calls = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const u = String(url)
+      calls.push({ url: u, init })
+      const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
+      if (u.includes('grant_type=password')) return json({ access_token: 't' })
+      if (u.includes('/rest/v1/messages')) {
+        const rows = Array.from({ length: Math.min(opts.files ?? 0, 500) }, (_, i) => ({ file_path: `c/${i}.jpg`, created_at: '2026-01-01T00:00:00Z' }))
+        return json(opts.files ? (calls.filter((c) => c.url.includes('/rest/v1/messages')).length === 1 ? rows : []) : [])
+      }
+      if (u.includes('/storage/v1/object/')) return opts.storageFails ? json({ message: 'boom' }, 500) : json([])
+      return new Response(null, { status: 204 })
+    })
+  }
+
+  it('removes my files and photo first, then the account', async () => {
+    server({ files: 3 })
+    await api.deleteAccount('pw')
+    const order = calls.map((c) => c.url)
+    const rm = order.findIndex((u) => u.includes('/storage/v1/object/chat-files'))
+    const photo = order.findIndex((u) => u.includes('/storage/v1/object/avatars'))
+    const del = order.findIndex((u) => u.includes('delete_my_account'))
+    expect(rm).toBeGreaterThan(-1)
+    expect(photo).toBeGreaterThan(-1)
+    expect(del).toBeGreaterThan(Math.max(rm, photo))
+  })
+
+  it('does NOT delete the account if its files cannot be removed', async () => {
+    server({ files: 2, storageFails: true })
+    await expect(api.deleteAccount('pw')).rejects.toMatchObject({ code: 'files_not_removed' })
+    expect(calls.some((c) => c.url.includes('delete_my_account'))).toBe(false)
+  })
+})

@@ -83,6 +83,22 @@ export async function resetPassword(email: string, code: string, password: strin
 
 export const changePassword = (current: string, password: string) => auth.changePassword(current, password)
 
+/** Every file I ever sent that is still on the server (all of them, a page at a time). */
+async function myFilePaths(uid: string): Promise<string[]> {
+  const seen = new Set<string>()
+  let before = ''
+  for (let page = 0; page < 100; page++) {
+    const rows = await db.select<{ file_path: string; created_at: string }>(
+      `messages?sender_id=eq.${uid}&file_path=not.is.null${before}&order=created_at.desc&select=file_path,created_at&limit=500`,
+    )
+    const size = seen.size
+    rows.forEach((r) => seen.add(r.file_path))
+    if (rows.length < 500 || seen.size === size) break
+    before = `&created_at=lte.${encodeURIComponent(rows[rows.length - 1].created_at)}`
+  }
+  return [...seen]
+}
+
 /**
  * Deletes my account for good. Asks for the password again, removes my files from the server,
  * then the server removes the login and everything tied to it. My copies on this phone are wiped too.
@@ -91,18 +107,14 @@ export async function deleteAccount(password: string): Promise<void> {
   const s = currentSession()
   if (!s) throw new ApiError('no_session', 'Please log in again.')
   await auth.verifyPassword(password)
+  // My files must go BEFORE the account: once I am gone I am no longer a member, so the server would refuse,
+  // and nothing else would ever clean them up. If this fails, the account is left untouched so it can be retried.
   try {
-    const rows = await db.select<{ file_path: string }>(`messages?sender_id=eq.${s.user.id}&file_path=not.is.null&select=file_path&limit=1000`)
-    for (let i = 0; i < rows.length; i += 100) await storage.remove('chat-files', rows.slice(i, i + 100).map((r) => r.file_path))
+    const paths = await myFilePaths(s.user.id)
+    for (let i = 0; i < paths.length; i += 100) await storage.remove('chat-files', paths.slice(i, i + 100))
+    await storage.remove('avatars', [`${s.user.id}/avatar.jpg`]) // my public photo must not outlive me
   } catch {
-    /* the nightly clean-up removes leftovers */
-  }
-  try {
-    const me = await getMyProfile()
-    const at = me?.avatar_url?.indexOf('/avatars/') ?? -1
-    if (me?.avatar_url && at >= 0) await storage.remove('avatars', [decodeURIComponent(me.avatar_url.slice(at + 9).split('?')[0])])
-  } catch {
-    /* an old photo may stay; it is no longer linked to anyone */
+    throw new ApiError('files_not_removed', 'We could not remove your files from the server, so your account was not deleted. Check your internet and try again.')
   }
   await disablePush().catch(() => undefined)
   await db.rpc<unknown>('delete_my_account', {})
@@ -429,6 +441,46 @@ export async function listReceivedAudio(): Promise<AudioMessage[]> {
 }
 
 export const downloadAudioFile = (path: string) => storage.downloadFile(path)
+
+// ---- bio: a short write-up about yourself, shown on your profile ----
+export const BIO_MAX = 300
+
+/** Tidies a bio before saving: plain text, no odd characters, at most two blank-line breaks in a row, 300 characters. */
+export function cleanBio(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex -- removing control characters is the point
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, BIO_MAX)
+    .trim()
+}
+
+/** Saves my bio (an empty one removes it). */
+export async function setMyBio(text: string): Promise<string> {
+  const s = currentSession()
+  if (!s) throw new ApiError('no_session', 'Please log in again.')
+  const bio = cleanBio(text)
+  try {
+    await db.update('profiles', s.user.id, { bio: bio || null })
+  } catch (e) {
+    if (e instanceof ApiError && /bio|column|schema/i.test(e.message)) throw new ApiError('bio_not_ready', 'Bio is not switched on yet. The latest database update is needed.')
+    throw e
+  }
+  return bio
+}
+
+/** When someone joined and what they wrote about themselves. Works even before the bio database update is run. */
+export async function profileDetails(id: string): Promise<{ since: string | null; bio: string | null }> {
+  try {
+    const rows = await db.select<{ created_at: string; bio: string | null }>(`profiles?id=eq.${id}&select=created_at,bio`)
+    return { since: rows[0]?.created_at ?? null, bio: rows[0]?.bio?.trim() || null }
+  } catch {
+    return { since: await profileSince(id).catch(() => null), bio: null }
+  }
+}
 
 /** When a person joined Kinspirit (month and year are shown on their profile). */
 export async function profileSince(id: string): Promise<string | null> {

@@ -7,6 +7,7 @@ import { PhotoCropper } from '../PhotoCropper'
 import { applyTheme, getTheme, type ThemePref } from '../theme'
 import { Avatar } from './Avatar'
 import { AccountCard } from './AccountCard'
+import { BioCard } from './BioCard'
 import { WorkspacesCard } from './WorkspacesCard'
 import { CommunitiesCard } from './CommunitiesCard'
 import { AvailabilityCard } from './AvailabilityCard'
@@ -130,6 +131,7 @@ export function SettingsTab({
         {photoMsg && <p className={`profile-msg ${photoMsg === 'Photo updated.' ? 'muted' : 'error'}`}>{photoMsg}</p>}
       </div>
 
+      <BioCard />
       <AvailabilityCard />
       <CommunitiesCard />
       <WorkspacesCard />

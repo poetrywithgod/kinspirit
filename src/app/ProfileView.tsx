@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ApiError, addContact, listContacts, myId, profileSince, type Person } from '../api'
+import { ApiError, addContact, listContacts, myId, profileDetails, type Person } from '../api'
 import { dropAddedMe } from '../addedMe'
 import { presenceText, usePresence } from '../presence'
 import { useCall } from '../call'
@@ -22,6 +22,7 @@ export function ProfileView({
   onMessage?: (p: Person) => void | Promise<void>
 }) {
   const [since, setSince] = useState<string | null>(null)
+  const [bio, setBio] = useState<string | null>(null)
   const [photo, setPhoto] = useState(false)
   const [report, setReport] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -36,8 +37,12 @@ export function ProfileView({
   const me = myId()
   useEffect(() => {
     let dead = false
-    profileSince(person.id)
-      .then((d) => !dead && setSince(d))
+    profileDetails(person.id)
+      .then((d) => {
+        if (dead) return
+        setSince(d.since)
+        setBio(d.bio)
+      })
       .catch(() => undefined)
     return () => {
       dead = true
@@ -107,6 +112,7 @@ export function ProfileView({
         <h1 className="profile-name">@{person.username}</h1>
         {presence && <p className={`muted${presence.state === 'online' ? ' profile-live' : ''}`}>{presenceText(presence.state, presence.last_seen)}</p>}
         {!person.avatar_url && <p className="muted">No profile photo yet</p>}
+        {bio && <p className="profile-bio">{bio}</p>}
         {joined && <p className="muted">On Kinspirit since {joined}</p>}
         {me !== person.id && !blocked && (
           <div className="profile-actions">
