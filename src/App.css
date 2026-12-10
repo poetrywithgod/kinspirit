@@ -2670,3 +2670,53 @@ select.sheet-input { appearance: auto; }
 .sheet .join-actions .btn:not(.btn-quiet) { background: var(--wine); color: #fff; }
 .sheet .join-actions { gap: 10px; }
 .sheet .join-actions button { flex: 1; }
+
+/* ---- admin ---- */
+.admin-shell { position: fixed; inset: 0; z-index: 40; background: var(--bg-chat); color: var(--text); display: flex; flex-direction: column; }
+.admin-shell > * { position: relative; }
+.admin-shell .page-body { flex: 1; overflow-y: auto; }
+.admin-role { margin-left: auto; font: 600 13px var(--font-body); color: var(--text-muted); padding-right: 8px; }
+.admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.admin-card { display: block; width: 100%; text-align: left; background: var(--sheet); color: var(--text); border: 1px solid var(--divider); border-radius: var(--radius); padding: 12px 14px; }
+.admin-hit { font: inherit; }
+.admin-row { display: flex; gap: 12px; align-items: center; }
+.admin-grow { min-width: 0; flex: 1; }
+.admin-name { background: none; border: 0; padding: 0; margin: 0 6px 0 0; color: var(--text); font: 700 16px var(--font-body); }
+.admin-sub { margin: 4px 0 0; font-size: 13px; }
+.admin-reason { margin: 10px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+.admin-quote { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--primary); background: var(--field); border-radius: 8px; font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin-quote.plain { border-left-color: var(--divider); }
+.admin-quote cite { display: block; margin-top: 4px; font-style: normal; font-size: 12px; color: var(--text-muted); }
+.admin-tag { display: inline-block; margin-right: 6px; padding: 2px 8px; border-radius: 999px; background: var(--field); font: 700 12px var(--font-body); color: var(--text); }
+.admin-tag.banned { background: var(--error); color: #fff; }
+.admin-tag.suspended { background: #b25e00; color: #fff; }
+.admin-act { margin-top: 12px; }
+.admin-search { display: flex; gap: 8px; margin-bottom: 12px; }
+.admin-search .btn { width: auto; padding: 12px 20px; font-size: 16px; }
+.admin-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.admin-tile { background: var(--sheet); border: 1px solid var(--divider); border-radius: var(--radius); padding: 14px; display: grid; gap: 2px; }
+.admin-tile strong { font: 600 26px var(--font-heading); }
+.admin-tile span { font-size: 13px; color: var(--text-muted); }
+.admin-sheet { max-height: 85vh; overflow-y: auto; z-index: 1; }
+.admin-sheet .btn { margin-top: 10px; }
+.admin-sheet .sheet-actions .btn { margin-top: 0; }
+.admin-h { margin: 14px 0 4px; font: 600 15px var(--font-heading); }
+.admin-hist { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-reason-box { width: 100%; box-sizing: border-box; margin-top: 10px; border: 1px solid var(--divider); background: var(--field); color: var(--text); border-radius: var(--radius); padding: 12px 14px; font: 400 16px var(--font-body); resize: vertical; }
+.chip.danger.on { background: var(--error); border-color: var(--error); }
+.status-screen { z-index: 1100; }
+.status-warn { z-index: 1050; align-items: center; }
+.status-warn .sheet { border-radius: 24px; margin: 16px; }
+.status-warn .btn { margin-top: 8px; }
+.sheet.admin-sheet button { min-height: 0; }
+.sheet.admin-sheet .chip { display: inline-flex; width: auto; padding: 8px 16px; border: 1px solid var(--divider); border-radius: var(--radius-pill); background: var(--sheet); color: var(--text); font: 500 15px var(--font-heading); }
+.sheet.admin-sheet .chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.sheet.admin-sheet .chip.danger { color: var(--error); }
+.sheet.admin-sheet .chip.danger.on { background: var(--error); border-color: var(--error); color: #fff; }
+.sheet.admin-sheet .btn { display: block; width: 100%; justify-content: center; text-align: center; border-radius: var(--radius-pill); padding: 14px 20px; font-size: 17px; font-weight: 600; background: var(--wine); color: #fff; }
+.sheet.admin-sheet .btn:disabled { opacity: 0.45; }
+.sheet.admin-sheet .btn.btn-quiet { background: var(--field); color: var(--text); }
+.sheet.admin-sheet .btn.delete-confirm { background: var(--error); color: #fff; }
+.sheet.admin-sheet .sheet-actions { gap: 10px; }
+.status-warn .sheet .btn { display: block; text-align: center; justify-content: center; border-radius: var(--radius-pill); padding: 14px 20px; font-size: 17px; font-weight: 600; background: var(--wine); color: #fff; }
+.status-warn .sheet .btn:disabled { opacity: 0.45; }

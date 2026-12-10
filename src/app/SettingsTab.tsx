@@ -8,6 +8,7 @@ import { applyTheme, getTheme, type ThemePref } from '../theme'
 import { Avatar } from './Avatar'
 import { AccountCard } from './AccountCard'
 import { BioCard } from './BioCard'
+import { AdminCard } from './AdminCard'
 import { WorkspacesCard } from './WorkspacesCard'
 import { CommunitiesCard } from './CommunitiesCard'
 import { AvailabilityCard } from './AvailabilityCard'
@@ -132,6 +133,7 @@ export function SettingsTab({
       </div>
 
       <BioCard />
+      <AdminCard />
       <AvailabilityCard />
       <CommunitiesCard />
       <WorkspacesCard />

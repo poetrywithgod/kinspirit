@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, cacheProfile, cachedProfile, consumeAuthRedirect, currentSession, getMyProfile, signIn, signOut, signUp, type LoginResult } from './api'
 import { AuthLayout } from './AuthLayout'
 import { AppShell } from './app/AppShell'
+import { StatusGate } from './app/StatusGate'
 import { PatternLayer } from './PatternLayer'
 import { Profile } from './screens/Profile'
 import { VerifyEmail } from './screens/VerifyEmail'
@@ -413,29 +414,33 @@ function AppInner() {
           }}
         />
       )
-    case 'home':
+    case 'home': {
+      const logout = () => {
+        disableLock()
+        void signOut().finally(() => {
+          setAvatar(null)
+          setUsername('')
+          setScreen('welcome')
+        })
+      }
       return (
-        <AppShell
-          username={username}
-          avatar={avatar}
-          onAvatarChange={(url) => {
-            setAvatar(url)
-            cacheProfile({ username, avatar_url: url })
-          }}
-          onUsernameChange={(u) => {
-            setUsername(u)
-            cacheProfile({ username: u, avatar_url: avatar })
-          }}
-          onLogout={() => {
-            disableLock()
-            void signOut().finally(() => {
-              setAvatar(null)
-              setUsername('')
-              setScreen('welcome')
-            })
-          }}
-        />
+        <StatusGate onLogout={logout}>
+          <AppShell
+            username={username}
+            avatar={avatar}
+            onAvatarChange={(url) => {
+              setAvatar(url)
+              cacheProfile({ username, avatar_url: url })
+            }}
+            onUsernameChange={(u) => {
+              setUsername(u)
+              cacheProfile({ username: u, avatar_url: avatar })
+            }}
+            onLogout={logout}
+          />
+        </StatusGate>
       )
+    }
   }
 }
 
