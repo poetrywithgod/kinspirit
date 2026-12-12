@@ -9,6 +9,7 @@ import { joinCall } from '../call'
 import { ProfileView } from './ProfileView'
 import { registerChatOpener } from '../openChat'
 import { resyncPush } from '../push'
+import { takePendingChat } from '../nativePush'
 import { PushPrompt } from './PushPrompt'
 import { PatternLayer } from '../PatternLayer'
 import { NewGroup } from './NewGroup'
@@ -158,7 +159,15 @@ function Shell({
     }
     const onMsg = (e: MessageEvent) => e.data?.type === 'open-chat' && void open(String(e.data.cid))
     navigator.serviceWorker?.addEventListener('message', onMsg)
-    return () => navigator.serviceWorker?.removeEventListener('message', onMsg)
+    // Android app: a tapped notification.
+    const pending = takePendingChat()
+    if (pending) void open(pending)
+    const onNative = (e: Event) => void open(String((e as CustomEvent).detail))
+    window.addEventListener('kin-open-chat', onNative)
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', onMsg)
+      window.removeEventListener('kin-open-chat', onNative)
+    }
   }, [])
   useEffect(() => {
     void protectStorage()

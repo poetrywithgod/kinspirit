@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { canAskForPush, enablePush } from '../push'
+import { canAskForPush, enablePush, pushState } from '../push'
+import { isNative } from '../native'
 
 const KEY = 'kinspirit.pushask'
 
@@ -16,8 +17,13 @@ export function PushPrompt() {
     } catch {
       /* storage blocked: ask anyway */
     }
-    if (skip || !canAskForPush()) return
-    const t = setTimeout(() => setShow(true), 2500)
+    if (skip) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    const arm = () => {
+      t = setTimeout(() => setShow(true), 2500)
+    }
+    if (isNative()) void pushState().then((st) => st === 'off' && arm())
+    else if (canAskForPush()) arm()
     return () => clearTimeout(t)
   }, [])
 

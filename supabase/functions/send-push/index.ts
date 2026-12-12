@@ -2,6 +2,7 @@
 //  1. The database calls this after every new message (header x-push-secret must equal PUSH_SECRET).
 //  2. The app's "Send me a test notification" button calls it with the person's login (body {"test": true}).
 // Secrets (Edge Functions -> Secrets): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com), PUSH_SECRET.
+// Android app (Firebase FCM): also FIREBASE_SERVICE_ACCOUNT (the whole service-account JSON file pasted as one secret).
 // Turn OFF "Verify JWT" for this function: it does its own checks below.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3'
@@ -14,6 +15,61 @@ const cors = {
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
+
+// ---- Android app: Firebase Cloud Messaging (HTTP v1). Tokens are stored in push_subscriptions as endpoint "fcm:<token>". ----
+let fcmCache: { token: string; exp: number } | null = null
+const b64url = (b: ArrayBuffer | string) => {
+  const u = typeof b === 'string' ? new TextEncoder().encode(b) : new Uint8Array(b)
+  let t = ''
+  for (const x of u) t += String.fromCharCode(x)
+  return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+async function fcmAuth(): Promise<{ token: string; project: string }> {
+  const raw = Deno.env.get('FIREBASE_SERVICE_ACCOUNT')
+  if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT secret is not set.')
+  const sa = JSON.parse(raw)
+  if (fcmCache && fcmCache.exp > Date.now() + 60000) return { token: fcmCache.token, project: sa.project_id }
+  const now = Math.floor(Date.now() / 1000)
+  const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
+  const claim = b64url(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }))
+  const der = Uint8Array.from(atob(String(sa.private_key).replace(/-----[A-Z ]+-----/g, '').replace(/\s/g, '')), (c) => c.charCodeAt(0))
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'])
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${head}.${claim}`))
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${b64url(sig)}` }),
+  })
+  const j = await r.json()
+  if (!j.access_token) throw new Error('Google refused the service account: ' + JSON.stringify(j).slice(0, 160))
+  fcmCache = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 }
+  return { token: j.access_token, project: sa.project_id }
+}
+async function sendFcm(token: string, payload: string, urgent: boolean) {
+  const { token: at, project } = await fcmAuth()
+  const d = JSON.parse(payload) as Record<string, unknown>
+  const data: Record<string, string> = {}
+  for (const [k, v] of Object.entries(d)) if (v !== undefined && v !== null && k !== 'title' && k !== 'body') data[k] = String(v)
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${at}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: {
+        token,
+        notification: { title: String(d.title ?? 'Kinspirit'), body: String(d.body ?? '') },
+        data,
+        android: { priority: urgent ? 'HIGH' : 'NORMAL', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined },
+      },
+    }),
+  })
+  if (!r.ok) {
+    const t = await r.text()
+    const e = new Error(t.slice(0, 300)) as Error & { statusCode?: number }
+    e.statusCode = r.status === 404 || t.includes('UNREGISTERED') ? 404 : r.status
+    throw e
+  }
+}
+
 type Sub = { endpoint: string; p256dh: string; auth: string }
 
 async function sendAll(sb: ReturnType<typeof createClient>, subs: Sub[], payload: string, urgent: boolean) {
@@ -22,11 +78,13 @@ async function sendAll(sb: ReturnType<typeof createClient>, subs: Sub[], payload
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          payload,
-          { TTL: urgent ? 45 : 86400, urgency: urgent ? 'high' : 'normal' },
-        )
+        if (s.endpoint.startsWith('fcm:')) await sendFcm(s.endpoint.slice(4), payload, urgent)
+        else
+          await webpush.sendNotification(
+            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+            payload,
+            { TTL: urgent ? 45 : 86400, urgency: urgent ? 'high' : 'normal' },
+          )
         sent++
       } catch (e) {
         const err = e as { statusCode?: number; body?: string; message?: string }
