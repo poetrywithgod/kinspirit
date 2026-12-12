@@ -9,9 +9,11 @@ import './index.css'
 import './App.css'
 import App from './App.tsx'
 import { applyTheme, getTheme } from './theme'
+import { initNative } from './native'
 import { captureCall, captureGroup, captureInvite, captureMeeting } from './invite'
 
 applyTheme(getTheme())
+void initNative()
 captureInvite()
 captureMeeting()
 captureGroup()
