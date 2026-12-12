@@ -1,4 +1,5 @@
 // Calls. One call at a time; it lives outside React so it keeps going while you move around the app.
+import { callServiceOff, callServiceOn, callServiceRunning } from './nativeCall'
 import { useSyncExternalStore } from 'react'
 import {
   AudioPresets,
@@ -141,6 +142,7 @@ function refresh() {
   window.clearTimeout(refreshTimer)
   refreshTimer = window.setTimeout(() => {
     if (!room) return
+    if (st.phase === 'live' && micWanted) void callServiceOn(st.title || 'Kinspirit call')
     const all: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()]
     const people: Row[] = all
       .map((p) => ({
@@ -197,6 +199,7 @@ function refresh() {
 
 function cleanup(reason = '') {
   micWanted = false
+  void callServiceOff()
   awayIds.clear()
   window.clearTimeout(refreshTimer)
   window.clearTimeout(peerGone)
@@ -294,7 +297,7 @@ async function ensureMic(showNote: boolean) {
 
 document.addEventListener('visibilitychange', () => {
   if (st.phase === 'idle') return
-  if (document.visibilityState === 'hidden') return announceAway(true)
+  if (document.visibilityState === 'hidden') return callServiceRunning() ? undefined : announceAway(true)
   announceAway(false)
   void holdScreenAwake()
   void room?.startAudio().catch(() => {})
