@@ -1,5 +1,9 @@
 import { Capacitor } from '@capacitor/core'
 
+/** The address people share and the app is reached at. Inside the Android app the page itself lives at https://localhost, which is useless to share. */
+export const PUBLIC_ORIGIN = 'https://kinspirit.vercel.app'
+export const siteOrigin = () => (Capacitor.isNativePlatform() ? PUBLIC_ORIGIN : location.origin)
+
 /** True when running inside the Android app (not the browser or installed PWA). */
 export const isNative = () => Capacitor.isNativePlatform()
 

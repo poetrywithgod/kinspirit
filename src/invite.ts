@@ -1,8 +1,9 @@
+import { siteOrigin } from './native'
 // Profile links: https://kinspirit.vercel.app/u/<username>
 const KEY = 'kinspirit.invite'
 const NAME = /^[a-z0-9_]{3,20}$/
 
-export const profileLink = (username: string) => `${location.origin}/u/${username}`
+export const profileLink = (username: string) => `${siteOrigin()}/u/${username}`
 
 /** Called once at start: remembers who the link was for, so it survives signing up or logging in. */
 export function captureInvite(): void {
@@ -57,7 +58,7 @@ export async function shareProfile(username: string): Promise<'shared' | 'copied
 const MKEY = 'kinspirit.meeting'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export const meetingLink = (id: string) => `${location.origin}/m/${id}`
+export const meetingLink = (id: string) => `${siteOrigin()}/m/${id}`
 
 /** Called once at start: remembers which meeting the link was for, so it survives signing up or logging in. */
 export function captureMeeting(): void {
@@ -109,7 +110,7 @@ export async function shareMeeting(title: string, whenText: string, id: string):
 const GKEY = 'kinspirit.group'
 const GCODE = /^[0-9a-f]{24}$/i
 
-export const groupLink = (code: string) => `${location.origin}/g/${code}`
+export const groupLink = (code: string) => `${siteOrigin()}/g/${code}`
 
 /** Pulls the code out of a pathname like /g/<code>, or returns null. */
 export const groupCodeFrom = (pathname: string): string | null => {
@@ -172,7 +173,7 @@ export async function copyGroupLink(code: string): Promise<boolean> {
 const CKEY = 'kinspirit.calllink'
 const CCODE = /^[0-9a-f]{24}$/i
 
-export const callLink = (code: string) => `${location.origin}/c/${code}`
+export const callLink = (code: string) => `${siteOrigin()}/c/${code}`
 
 export const callCodeFrom = (pathname: string): string | null => {
   const m = pathname.match(/^\/c\/([0-9a-fA-F]{24})\/?$/)

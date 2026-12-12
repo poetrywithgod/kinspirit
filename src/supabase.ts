@@ -1,3 +1,4 @@
+import { siteOrigin } from './native'
 // A small Supabase client written with plain fetch, so the app needs no extra package.
 import { SUPABASE_KEY, SUPABASE_URL } from './config'
 
@@ -194,7 +195,7 @@ function toSession(t: TokenResponse): Session {
 }
 
 /** Where the emailed "confirm" link sends people: back to this app (the address they signed up on). */
-const backHere = () => `?redirect_to=${encodeURIComponent(window.location.origin)}`
+const backHere = () => `?redirect_to=${encodeURIComponent(siteOrigin())}`
 
 export const auth = {
   /** Returns the new session when the server confirms the email at once, else null (a code was emailed). */
