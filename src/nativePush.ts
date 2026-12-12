@@ -31,9 +31,22 @@ const saveToken = async (token: string) => {
   await db.rpc<unknown>('save_push_subscription', { endpoint: `fcm:${token}`, p256dh: 'fcm', auth: 'fcm' })
 }
 
+/** Android notification channels: a chime for messages, a long ring for calls. (A channel's sound cannot change once made, so these ids are fixed.) */
+async function makeChannels() {
+  await PushNotifications.createChannel({
+    id: 'kin_messages', name: 'Messages', description: 'New messages', importance: 4, visibility: 0,
+    sound: 'kin_message.wav', vibration: true, lights: true,
+  }).catch(() => undefined)
+  await PushNotifications.createChannel({
+    id: 'kin_calls', name: 'Calls', description: 'Incoming calls', importance: 5, visibility: 1,
+    sound: 'kin_ring.wav', vibration: true, lights: true,
+  }).catch(() => undefined)
+}
+
 async function wire() {
   if (wired) return
   wired = true
+  await makeChannels()
   await PushNotifications.addListener('registration', (t) => void saveToken(t.value).catch(() => undefined))
   await PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
     const d = (a.notification.data ?? {}) as Record<string, string>

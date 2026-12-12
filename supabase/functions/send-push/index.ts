@@ -58,7 +58,12 @@ async function sendFcm(token: string, payload: string, urgent: boolean) {
         token,
         notification: { title: String(d.title ?? 'Kinspirit'), body: String(d.body ?? '') },
         data,
-        android: { priority: urgent ? 'HIGH' : 'NORMAL', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined },
+        android: {
+          priority: urgent || data.call === 'true' ? 'HIGH' : 'NORMAL',
+          ttl: urgent ? '45s' : '86400s',
+          collapse_key: data.cid || undefined,
+          notification: { channel_id: data.call === 'true' ? 'kin_calls' : 'kin_messages', sound: data.call === 'true' ? 'kin_ring.wav' : 'kin_message.wav', default_vibrate_timings: true },
+        },
       },
     }),
   })
