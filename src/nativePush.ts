@@ -34,7 +34,7 @@ const saveToken = async (token: string) => {
   } catch {
     /* ignore */
   }
-  await db.rpc<unknown>('save_push_subscription', { endpoint: `fcm:${token}`, p256dh: 'fcm', auth: 'fcm' })
+  await db.rpc<unknown>('save_push_subscription', { endpoint: `fcm:${token}`, p256dh: 'fcm2', auth: 'fcm' })
 }
 
 /** Android notification channels: a chime for messages, a long ring for calls. (A channel's sound cannot change once made, so these ids are fixed.) */

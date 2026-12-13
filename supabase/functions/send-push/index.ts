@@ -45,24 +45,33 @@ async function fcmAuth(): Promise<{ token: string; project: string }> {
   fcmCache = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 }
   return { token: j.access_token, project: sa.project_id }
 }
-async function sendFcm(token: string, payload: string, urgent: boolean) {
+async function sendFcm(token: string, payload: string, urgent: boolean, newApp: boolean) {
   const { token: at, project } = await fcmAuth()
   const d = JSON.parse(payload) as Record<string, unknown>
   const data: Record<string, string> = {}
   for (const [k, v] of Object.entries(d)) if (v !== undefined && v !== null && k !== 'title' && k !== 'body') data[k] = String(v)
-  // Data-only message: the Android app builds the notification itself (sender's picture + Kinspirit badge + sound).
+  const call = data.call === 'true'
   data.title = String(d.title ?? 'Kinspirit')
   data.body = String(d.body ?? '')
+  // New app ("fcm2"): data-only, the app builds the notification (sender's picture + Kinspirit badge + sound).
+  // Older app ("fcm"): a ready-made notification, which is all that version can show while it is closed.
+  const message = newApp
+    ? { token, data, android: { priority: 'HIGH', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined } }
+    : {
+        token,
+        notification: { title: data.title, body: data.body },
+        data,
+        android: {
+          priority: 'HIGH',
+          ttl: urgent ? '45s' : '86400s',
+          collapse_key: data.cid || undefined,
+          notification: { channel_id: call ? 'kin_calls' : 'kin_messages', sound: call ? 'kin_ring.wav' : 'kin_message.wav', default_vibrate_timings: true },
+        },
+      }
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${at}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: {
-        token,
-        data,
-        android: { priority: 'HIGH', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined },
-      },
-    }),
+    body: JSON.stringify({ message }),
   })
   if (!r.ok) {
     const t = await r.text()
@@ -80,7 +89,7 @@ async function sendAll(sb: ReturnType<typeof createClient>, subs: Sub[], payload
   await Promise.all(
     subs.map(async (s) => {
       try {
-        if (s.endpoint.startsWith('fcm:')) await sendFcm(s.endpoint.slice(4), payload, urgent)
+        if (s.endpoint.startsWith('fcm:')) await sendFcm(s.endpoint.slice(4), payload, urgent, s.p256dh === 'fcm2')
         else
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
