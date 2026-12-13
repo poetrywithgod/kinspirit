@@ -88,11 +88,13 @@ async function sendAll(sb: ReturnType<typeof createClient>, subs: Sub[], payload
             { TTL: urgent ? 45 : 86400, urgency: urgent ? 'high' : 'normal' },
           )
         sent++
+        console.log('push sent', s.endpoint.startsWith('fcm:') ? 'android-app' : 'web')
       } catch (e) {
         const err = e as { statusCode?: number; body?: string; message?: string }
-        console.error('push failed', err.statusCode, err.body ?? err.message)
+        console.error('push failed', s.endpoint.startsWith('fcm:') ? 'android-app' : 'web', err.statusCode, err.body ?? err.message)
         failed.push({ status: err.statusCode ?? null, message: String(err.body ?? err.message ?? '').slice(0, 200) })
-        if (err.statusCode === 404 || err.statusCode === 410) await sb.from('push_subscriptions').delete().eq('endpoint', s.endpoint)
+        // Gone (404/410), or a web subscription made with an old VAPID key (401/403): it can never work again, so forget it.
+        if (err.statusCode === 404 || err.statusCode === 410 || (!s.endpoint.startsWith('fcm:') && (err.statusCode === 401 || err.statusCode === 403))) await sb.from('push_subscriptions').delete().eq('endpoint', s.endpoint)
       }
     }),
   )
