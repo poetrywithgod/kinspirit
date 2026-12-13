@@ -1,0 +1,28 @@
+name: Android release (Google Play)
+# Run by hand: GitHub > Actions > "Android release (Google Play)" > Run workflow.
+on: workflow_dispatch
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Restore the upload key
+        run: echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/kinspirit-upload.jks"
+      - name: Build the signed bundle
+        env:
+          KS_FILE: ${{ runner.temp }}/kinspirit-upload.jks
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: kinspirit
+          VERSION_CODE: ${{ github.run_number }}
+        run: chmod +x android/gradlew && cd android && ./gradlew bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinspirit-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab

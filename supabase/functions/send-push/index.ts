@@ -50,20 +50,17 @@ async function sendFcm(token: string, payload: string, urgent: boolean) {
   const d = JSON.parse(payload) as Record<string, unknown>
   const data: Record<string, string> = {}
   for (const [k, v] of Object.entries(d)) if (v !== undefined && v !== null && k !== 'title' && k !== 'body') data[k] = String(v)
+  // Data-only message: the Android app builds the notification itself (sender's picture + Kinspirit badge + sound).
+  data.title = String(d.title ?? 'Kinspirit')
+  data.body = String(d.body ?? '')
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${at}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message: {
         token,
-        notification: { title: String(d.title ?? 'Kinspirit'), body: String(d.body ?? '') },
         data,
-        android: {
-          priority: urgent || data.call === 'true' ? 'HIGH' : 'NORMAL',
-          ttl: urgent ? '45s' : '86400s',
-          collapse_key: data.cid || undefined,
-          notification: { channel_id: data.call === 'true' ? 'kin_calls' : 'kin_messages', sound: data.call === 'true' ? 'kin_ring.wav' : 'kin_message.wav', default_vibrate_timings: true },
-        },
+        android: { priority: 'HIGH', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined },
       },
     }),
   })
@@ -137,12 +134,12 @@ Deno.serve(async (req) => {
     // ---- Someone added a person as a contact: tell that person (sent by the database) ----
     if (body.kind === 'contact_added') {
       const [{ data: who }, { data: subs }] = await Promise.all([
-        sb.from('profiles').select('username').eq('id', body.owner).maybeSingle(),
+        sb.from('profiles').select('username, avatar_url').eq('id', body.owner).maybeSingle(),
         sb.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', body.contact_id),
       ])
       if (!who) return json({ ok: true, step: 'skip' })
       if (!subs?.length) return json({ ok: true, step: 'no-devices' })
-      const payload = JSON.stringify({ title: 'New contact', body: `@${who.username} added you on Kinspirit`, contacts: true })
+      const payload = JSON.stringify({ title: 'New contact', body: `@${who.username} added you on Kinspirit`, contacts: true, icon: who.avatar_url ?? '' })
       const r = await sendAll(sb, subs, payload, false)
       return json({ ok: true, step: 'sent', devices: subs.length, ...r })
     }
@@ -156,7 +153,7 @@ Deno.serve(async (req) => {
         .maybeSingle()
       if (!mt || mt.cancelled_at) return json({ ok: true, step: 'skip' })
       const [{ data: host }, { data: inv }, { data: blockers }] = await Promise.all([
-        sb.from('profiles').select('username').eq('id', mt.host_id).maybeSingle(),
+        sb.from('profiles').select('username, avatar_url').eq('id', mt.host_id).maybeSingle(),
         sb.from('meeting_invites').select('user_id').eq('meeting_id', mt.id),
         sb.from('blocks').select('blocker').eq('blocked', mt.host_id),
       ])
@@ -173,6 +170,7 @@ Deno.serve(async (req) => {
         title: body.kind === 'meeting_invite' ? `@${host?.username ?? 'Someone'} invited you to a meeting` : `Meeting starting ${away(mins)}`,
         body: body.kind === 'meeting_invite' ? `${mt.title} · starts ${away(mins)}` : mt.title,
         meeting: mt.id,
+        icon: host?.avatar_url ?? '',
       })
       const r = await sendAll(sb, subs, payload, body.kind === 'meeting_reminder')
       return json({ ok: true, step: 'sent', devices: subs.length, ...r })
@@ -191,7 +189,7 @@ Deno.serve(async (req) => {
 
     const [{ data: convo }, { data: sender }, { data: members }, { data: blockers }] = await Promise.all([
       sb.from('conversations').select('kind, title').eq('id', m.conversation_id).maybeSingle(),
-      sb.from('profiles').select('username').eq('id', m.sender_id).maybeSingle(),
+      sb.from('profiles').select('username, avatar_url').eq('id', m.sender_id).maybeSingle(),
       sb.from('conversation_members').select('user_id').eq('conversation_id', m.conversation_id).neq('user_id', m.sender_id),
       sb.from('blocks').select('blocker').eq('blocked', m.sender_id),
     ])
@@ -219,6 +217,7 @@ Deno.serve(async (req) => {
       body: group && !isCall ? `${who}: ${what}` : isCall ? (group ? (convo?.title ?? 'Group call') : 'Kinspirit call') : what,
       cid: m.conversation_id,
       call: isCall,
+      icon: sender?.avatar_url ?? '',
     })
     const r = await sendAll(sb, subs, payload, isCall)
     console.log('push', m.id, 'devices', subs.length, 'sent', r.sent, 'failed', r.failed.length)

@@ -23,7 +23,7 @@
   isolation: isolate;
   --pattern-ink: #ffffff;
   --pattern-opacity: 0.1;
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   padding: 0 24px max(24px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -93,7 +93,7 @@
 
 /* ---------- Sign up / Log in ---------- */
 .auth {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--ink);
@@ -652,7 +652,7 @@ a.btn {
 .app {
   position: relative;
   isolation: isolate;
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   background: var(--bg-chat);
   --pattern-opacity: 0.075;
 }
@@ -665,6 +665,7 @@ a.btn {
   justify-content: space-between;
   gap: 12px;
   padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  background: var(--bg);
   background: color-mix(in srgb, var(--bg) 94%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--divider);
@@ -753,7 +754,7 @@ a.btn {
   display: grid;
   place-items: center;
   padding: 32px 20px;
-  min-height: calc(100dvh - 70px);
+  min-height: calc(100vh - 70px); min-height: calc(100dvh - 70px);
 }
 .empty-card {
   max-width: 340px;
@@ -1553,7 +1554,7 @@ a.btn {
   color: var(--error);
 }
 .sheet.tall {
-  max-height: 85dvh;
+  max-height: 85vh; max-height: 85dvh;
   display: flex;
   flex-direction: column;
 }
@@ -2302,10 +2303,10 @@ button.sender { padding: 0; border: 0; background: none; font: inherit; font-wei
 .muted.small { font-size: 13px; margin: 0; }
 
 /* ---- forward message sheet ---- */
-.forward-sheet { max-height: 85dvh; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.forward-sheet { max-height: 85vh; max-height: 85dvh; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
 .forward-sheet .sheet-input { margin: 6px 4px; width: calc(100% - 8px); }
 .forward-preview { margin: 0 14px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.forward-list { overflow-y: auto; min-height: 120px; max-height: 45dvh; display: flex; flex-direction: column; gap: 2px; }
+.forward-list { overflow-y: auto; min-height: 120px; max-height: 45vh; max-height: 45dvh; display: flex; flex-direction: column; gap: 2px; }
 .sheet .forward-row { min-height: 56px; }
 .forward-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .forward-check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--divider); display: flex; align-items: center; justify-content: center; font-size: 14px; color: #fff; }
@@ -2319,7 +2320,7 @@ button.sender { padding: 0; border: 0; background: none; font: inherit; font-wei
 .chat-search-bar { display: flex; align-items: center; gap: 6px; }
 .chat-search-bar .sheet-input { flex: 1; min-width: 0; }
 .chat-search .muted, .chat-search .error { margin: 8px 6px 0; }
-.chat-search-results { list-style: none; margin: 8px 0 0; padding: 0; max-height: 45dvh; overflow-y: auto; }
+.chat-search-results { list-style: none; margin: 8px 0 0; padding: 0; max-height: 45vh; max-height: 45dvh; overflow-y: auto; }
 .chat-search-results button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); text-align: left; font: 400 15px var(--font-body); }
 .chat-search-results button:active { background: var(--divider); }
 .cs-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
@@ -2357,8 +2358,8 @@ button.sender { padding: 0; border: 0; background: none; font: inherit; font-wei
 .nav-badge { position: absolute; top: -5px; left: 50%; margin-left: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--on-primary); font: 700 11px/18px var(--font-body); text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 .mention-pill { flex: none; min-width: 22px; height: 22px; border-radius: 11px; margin-right: 6px; background: var(--primary); color: var(--on-primary); font: 700 13px/22px var(--font-body); text-align: center; }
 .mention { font-weight: 700; color: var(--accent); }
-.mention.me { background: color-mix(in srgb, var(--primary) 22%, transparent); border-radius: 4px; padding: 0 2px; }
-.mention-list { flex: none; list-style: none; margin: 0; padding: 4px 8px; background: var(--sheet); border-top: 1px solid var(--divider); max-height: 40dvh; overflow-y: auto; }
+.mention.me { background: rgba(196, 39, 89, 0.22); background: color-mix(in srgb, var(--primary) 22%, transparent); border-radius: 4px; padding: 0 2px; }
+.mention-list { flex: none; list-style: none; margin: 0; padding: 4px 8px; background: var(--sheet); border-top: 1px solid var(--divider); max-height: 40vh; max-height: 40dvh; overflow-y: auto; }
 .mention-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: 600 15px var(--font-body); text-align: left; }
 .mention-list button:active { background: var(--divider); }
 
@@ -2441,7 +2442,7 @@ select.sheet-input { appearance: auto; }
 .call-dock.folded .dock-main { margin-top: 6px; }
 
 /* ---- group history ---- */
-.history-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 40dvh; overflow-y: auto; }
+.history-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 40vh; max-height: 40dvh; overflow-y: auto; }
 .history-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--divider); font-size: 14px; }
 .history-list li:last-child { border-bottom: 0; }
 .history-list time { flex: none; color: var(--text-muted); font-size: 12px; }
@@ -2538,7 +2539,7 @@ select.sheet-input { appearance: auto; }
 
 /* ---------- Bible (call dock): reader sheet, verse banner, pasted verse in chats ---------- */
 .bible-wrap { z-index: 90; }
-.sheet.tall.bible { height: min(88dvh, 720px); max-height: 88dvh; position: relative; }
+.sheet.tall.bible { height: min(88vh, 720px); height: min(88dvh, 720px); max-height: 88vh; max-height: 88dvh; position: relative; }
 .bible-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .bible-head .sheet-title { flex: 1; min-width: 0; margin: 0 4px; display: flex; align-items: center; gap: 8px; }
 .bible-head .sheet-title svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
@@ -2559,7 +2560,7 @@ select.sheet-input { appearance: auto; }
 .bible-text { margin: 8px 4px 12px; font: 400 18px/1.75 var(--font-body); overflow-wrap: anywhere; }
 .bible-verse { border-radius: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .bible-verse sup { font: 700 11px var(--font-body); color: var(--accent); margin-right: 3px; }
-.bible-verse.on { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.bible-verse.on { background: rgba(196, 39, 89, 0.24); background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .bible-verse:focus-visible { outline: 2px solid var(--accent); }
 .bible-hint, .bible-cr { font-size: 12.5px; margin: 6px 6px; }
 .bible-steps { display: flex; gap: 8px; margin: 12px 0 4px; }
@@ -2580,7 +2581,7 @@ select.sheet-input { appearance: auto; }
 .bible .bible-ver.on { background: var(--field); }
 
 .verse-banner {
-  flex: none; margin: 0 12px 8px; padding: 12px 14px 10px; border-radius: 20px; max-height: 36dvh;
+  flex: none; margin: 0 12px 8px; padding: 12px 14px 10px; border-radius: 20px; max-height: 36vh; max-height: 36dvh;
   display: flex; flex-direction: column; gap: 6px; color: #fff;
   background: rgba(0, 0, 0, 0.38); border: 1px solid rgba(255, 255, 255, 0.14);
 }
@@ -2600,7 +2601,7 @@ select.sheet-input { appearance: auto; }
 .scripture-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.4; }
 .bible .bible-bar-actions .btn { padding: 0 14px; font-size: 14px; }
 .bible .bible-bar-actions .btn.icon-only { width: 44px; padding: 0; }
-.bible .muted { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.bible .muted { color: var(--text); opacity: 0.7; color: color-mix(in srgb, var(--text) 62%, transparent); }
 
 .verse-head { display: flex; align-items: flex-start; gap: 8px; }
 .verse-head .verse-top { flex: 1; min-width: 0; }
@@ -2720,3 +2721,12 @@ select.sheet-input { appearance: auto; }
 .sheet.admin-sheet .sheet-actions { gap: 10px; }
 .status-warn .sheet .btn { display: block; text-align: center; justify-content: center; border-radius: var(--radius-pill); padding: 14px 20px; font-size: 17px; font-weight: 600; background: var(--wine); color: #fff; }
 .status-warn .sheet .btn:disabled { opacity: 0.45; }
+
+/* Phones before iOS 15 (and old Android browsers) do not know aspect-ratio: give those boxes a sensible height instead. */
+@supports not (aspect-ratio: 1) {
+  .otp-box { height: 56px; }
+  .bible .bible-ch { min-height: 48px; }
+  .mg-tile { min-height: 96px; }
+  .video-stage .video-tile { min-height: 200px; }
+  .video-stage .video-tile.self { min-height: 110px; }
+}

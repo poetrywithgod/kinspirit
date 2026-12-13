@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { canAskForPush, enablePush, pushState } from '../push'
-import { isNative } from '../native'
+import { isAndroid } from '../native'
 
 const KEY = 'kinspirit.pushask'
 
@@ -22,7 +22,7 @@ export function PushPrompt() {
     const arm = () => {
       t = setTimeout(() => setShow(true), 2500)
     }
-    if (isNative()) void pushState().then((st) => st === 'off' && arm())
+    if (isAndroid()) void pushState().then((st) => st === 'off' && arm())
     else if (canAskForPush()) arm()
     return () => clearTimeout(t)
   }, [])

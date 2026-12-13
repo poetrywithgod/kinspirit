@@ -1,13 +1,24 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import legacy from '@vitejs/plugin-legacy'
+import browserslist from 'browserslist'
+import { browserslistToTargets } from 'lightningcss'
 import { VitePWA } from 'vite-plugin-pwa'
+
+// Oldest phones we still serve: iPhone 6 / 5s (iOS 12) and iPhone 6s / 7 (iOS 15), older Android browsers.
+const OLD_PHONES = ['ios >= 12', 'safari >= 12', 'chrome >= 70', 'android >= 7', 'firefox >= 78']
 
 export default defineConfig({
   worker: { format: 'es' },
+  build: { target: ['es2018', 'safari12', 'chrome70', 'firefox78'], cssMinify: 'lightningcss' },
+  // Adds the -webkit- versions and old-browser equivalents (inset, etc.) that iPhones before iOS 15 / 16 need.
+  css: { transformer: 'lightningcss', lightningcss: { targets: browserslistToTargets(browserslist(OLD_PHONES)) } },
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   resolve: process.env.FAKE_LK ? { alias: { 'livekit-client': process.env.FAKE_LK } } : undefined,
   plugins: [
     react(),
+    // One modern bundle (older syntax, so iOS 12+ can read it) plus only the polyfills those phones are missing.
+    legacy({ targets: OLD_PHONES, modernTargets: OLD_PHONES, renderLegacyChunks: false, modernPolyfills: true }),
     VitePWA({
       registerType: 'autoUpdate',
       strategies: 'injectManifest',

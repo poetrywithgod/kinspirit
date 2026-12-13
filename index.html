@@ -6,6 +6,11 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#2C0107" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Kinspirit" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="description" content="Chat as simple as WhatsApp, meetings as capable as Zoom, built for organizations and for low data." />
     <title>Kinspirit</title>
     <meta property="og:title" content="Kinspirit" />
@@ -15,6 +20,44 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- If the app cannot start (very old iPhone, a social app's built-in browser, a blocked file), say so plainly instead of a blank page. Plain old JavaScript on purpose. -->
+    <script>
+      (function () {
+        var done = false;
+        function page(extra) {
+          return (
+            '<div style="min-height:100vh;box-sizing:border-box;padding:28px 22px;background:#2C0107;color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;text-align:center">' +
+            '<h1 style="font-size:24px;margin:24px 0 8px">Kinspirit could not open</h1>' +
+            '<p style="font-size:16px;line-height:1.5;color:#e8d5d9;margin:0 auto 14px;max-width:420px">' + extra + '</p>' +
+            '<ol style="text-align:left;display:inline-block;font-size:15px;line-height:1.6;color:#e8d5d9;max-width:420px;padding-left:20px">' +
+            '<li>Tap Reload below.</li>' +
+            '<li>If you opened this link inside another app (WhatsApp, Facebook, Instagram, Telegram), open it in <b>Safari</b> instead: tap the compass or the three dots, then &ldquo;Open in Safari&rdquo;.</li>' +
+            '<li>Update your phone: Settings &gt; General &gt; Software Update.</li>' +
+            '<li>Still stuck? Send us your iPhone model and this line: <br><small style="word-break:break-all">' + (navigator.userAgent || '') + '</small></li>' +
+            '</ol><p><button onclick="location.reload()" style="font-size:17px;padding:12px 28px;border:0;border-radius:999px;background:#C42759;color:#fff">Reload</button></p></div>'
+          );
+        }
+        function show(extra) {
+          if (done) return;
+          var r = document.getElementById('root');
+          if (r && r.childNodes.length) return;
+          done = true;
+          document.body.innerHTML = page(extra);
+        }
+        window.__kinShow = show;
+        window.addEventListener('error', function () {
+          setTimeout(function () { show('Something stopped the app from starting.'); }, 4000);
+        });
+        setTimeout(function () { show('The app is taking too long to start. Your connection may be slow or blocked.'); }, 45000);
+      })();
+    </script>
+    <script nomodule>
+      (function () {
+        document.body.innerHTML =
+          '<div style="padding:28px 22px;background:#2C0107;color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;text-align:center;min-height:100vh"><h1 style="font-size:24px">Please update your browser</h1><p style="font-size:16px;line-height:1.5">This phone&rsquo;s browser is too old for Kinspirit. Update it in Settings &gt; General &gt; Software Update, or open this link in a newer browser.</p></div>';
+      })();
+    </script>
+    <noscript>Kinspirit needs JavaScript. Please turn it on in your browser settings.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 import { VAPID_PUBLIC_KEY } from './config'
 import { ApiError, db, functions } from './supabase'
-import { isNative } from './native'
+import { isAndroid } from './native'
 import { nativeDisable, nativeEnable, nativeResync, nativeState } from './nativePush'
 
 export type PushState = 'unsupported' | 'unconfigured' | 'denied' | 'on' | 'off'
@@ -8,7 +8,7 @@ export type PushState = 'unsupported' | 'unconfigured' | 'denied' | 'on' | 'off'
 const KEY = VAPID_PUBLIC_KEY.trim()
 
 const supported = () =>
-  isNative() ||
+  isAndroid() ||
   (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)
 
 const toKey = (b64: string) => {
@@ -48,7 +48,7 @@ const send = (s: PushSubscription) => {
 }
 
 export async function pushState(): Promise<PushState> {
-  if (isNative()) return nativeState().catch(() => 'off' as const)
+  if (isAndroid()) return nativeState().catch(() => 'off' as const)
   if (!supported()) return 'unsupported'
   if (!KEY) return 'unconfigured'
   if (Notification.permission === 'denied') return 'denied'
@@ -60,11 +60,11 @@ export async function pushState(): Promise<PushState> {
 }
 
 /** True when this phone has not been asked yet, so the app should ask. */
-export const canAskForPush = () => !isNative() && supported() && !!KEY && Notification.permission === 'default'
+export const canAskForPush = () => !isAndroid() && supported() && !!KEY && Notification.permission === 'default'
 
 /** Asks permission, registers this phone and tells the server. Throws a readable error when something fails. */
 export async function enablePush(): Promise<PushState> {
-  if (isNative()) return nativeEnable()
+  if (isAndroid()) return nativeEnable()
   if (!supported()) return 'unsupported'
   if (!KEY) return 'unconfigured'
   const perm = await Notification.requestPermission()
@@ -79,7 +79,7 @@ export async function enablePush(): Promise<PushState> {
 }
 
 export async function disablePush(): Promise<void> {
-  if (isNative()) return nativeDisable()
+  if (isAndroid()) return nativeDisable()
   if (!supported()) return
   const sub = await current().catch(() => null)
   if (!sub) return
@@ -90,7 +90,7 @@ export async function disablePush(): Promise<void> {
 /** On every start: if notifications are allowed, make sure this phone is registered for whoever is logged in now. */
 export async function resyncPush(): Promise<void> {
   try {
-    if (isNative()) return await nativeResync()
+    if (isAndroid()) return await nativeResync()
     if (!supported() || !KEY || Notification.permission !== 'granted') return
     await send(await subscribe())
   } catch {

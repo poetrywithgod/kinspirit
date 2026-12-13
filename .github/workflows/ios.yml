@@ -1,0 +1,22 @@
+name: iOS build check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'src/**', 'package.json', 'capacitor.config.ts', '.github/workflows/ios.yml']
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      # Builds the app for the iPhone simulator without signing. This proves the project compiles.
+      # A signed build for real iPhones needs the Apple Developer account (see README-STEP-86.txt).
+      - run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -40

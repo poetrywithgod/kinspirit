@@ -14,6 +14,12 @@ export const takePendingChat = () => {
   return c
 }
 
+/** A notification was tapped: open that chat (now if the app is ready, or as soon as it is). */
+export function openChatFromNotification(cid: string) {
+  pendingChat = cid
+  window.dispatchEvent(new CustomEvent('kin-open-chat', { detail: cid }))
+}
+
 export const savedToken = () => {
   try {
     return localStorage.getItem(TOKEN)
