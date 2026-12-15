@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Kinspirit: Gather anywhere. Join the waitlist</title>
+  <meta name="description" content="Chat, call and meet with the people who matter to you, wherever in the world they are. Kinspirit launches in 2027. Join the waitlist." />
+  <meta name="theme-color" content="#2C0107" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Kinspirit: Gather anywhere" />
+  <meta property="og:description" content="Chat, call and meet with the people who matter to you. Launching in 2027. Join the waitlist." />
+  <meta property="og:image" content="https://kinspirit-waitlist.vercel.app/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="pattern" aria-hidden="true"></div>
+  <main class="wrap">
+    <header class="head">
+      <img class="logo" src="/logo-mark.png" alt="Kinspirit" width="84" height="84" />
+      <p class="pill">Launching in 2027</p>
+      <h1>Kinspirit: Gather anywhere</h1>
+      <p class="lead">Chat, call and meet with the people who matter to you, wherever in the world they are. Join the waitlist and be first to know when it is ready.</p>
+      <p class="count" id="count" hidden></p>
+    </header>
+
+    <form class="card" id="form" novalidate>
+      <label>Your name<input id="name" autocomplete="name" maxlength="80" required /></label>
+      <label>Email<input id="email" type="email" autocomplete="email" autocapitalize="none" autocorrect="off" maxlength="200" required /></label>
+      <label>Phone <span class="opt">(optional)</span><input id="phone" type="tel" autocomplete="tel" maxlength="30" /></label>
+      <label>Country <span class="opt">(optional)</span><input id="country" autocomplete="country-name" maxlength="60" /></label>
+      <div class="field" role="group" aria-label="Your phone">
+        <span class="lbl">Which phone do you use?</span>
+        <div class="chips" id="device">
+          <button type="button" class="chip on" data-v="android" aria-pressed="true">Android</button>
+          <button type="button" class="chip" data-v="iphone" aria-pressed="false">iPhone</button>
+          <button type="button" class="chip" data-v="both" aria-pressed="false">Both</button>
+        </div>
+      </div>
+      <input class="trap" id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+      <p class="error" id="error" role="alert" hidden></p>
+      <button class="btn" id="go" type="submit">Join the waitlist</button>
+      <p class="fine">We only use your details to tell you about the launch. No spam.</p>
+    </form>
+
+    <section class="card done" id="done" role="status" hidden>
+      <h2 id="done-title">You're on the list!</h2>
+      <p id="done-text">Thank you. We will email you when Kinspirit is ready to download.</p>
+      <button class="btn" id="share" type="button">Tell a friend</button>
+    </section>
+
+    <ul class="features">
+      <li><strong>Chats and groups</strong><span>Message friends and family, share photos, voice notes and stickers.</span></li>
+      <li><strong>Voice and video calls</strong><span>Clear calls that keep going while you use other apps.</span></li>
+      <li><strong>Meetings</strong><span>Host a meeting with a link anyone can join.</span></li>
+      <li><strong>Made to be light</strong><span>Works on older phones and slow networks.</span></li>
+    </ul>
+    <p class="foot">&copy; 2026 Kinspirit, a CtrlBuild Technologies product</p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

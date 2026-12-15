@@ -31,6 +31,7 @@ import {
   type Standing,
 } from '../admin'
 import { shortWhen } from '../time'
+import { WAITLIST_URL } from '../waitlist'
 import { Avatar } from './Avatar'
 import { BackIcon } from './icons'
 import { PatternLayer } from '../PatternLayer'
@@ -325,7 +326,7 @@ function WaitlistTab() {
         ))}
       </div>
       <p className="muted admin-count" style={{ marginTop: 12 }}>
-        Sign-up page: kinspirit.vercel.app/waitlist
+        Sign-up page: {WAITLIST_URL.replace('https://', '')}
         {rows.length > 0 && (
           <>
             {' · '}

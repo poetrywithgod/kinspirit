@@ -8,14 +8,14 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './App.css'
 import App from './App.tsx'
-import { Waitlist } from './screens/Waitlist'
-import { isWaitlistPath } from './waitlist'
+import { WAITLIST_URL, isWaitlistPath } from './waitlist'
 import { applyTheme, getTheme } from './theme'
 import { initNative, isNative } from './native'
 import { watchForUpdate } from './updateNotice'
 import { captureCall, captureGroup, captureInvite, captureMeeting } from './invite'
 
 const waitlistPage = isWaitlistPath(location.pathname)
+if (waitlistPage) location.replace(WAITLIST_URL)
 
 applyTheme(getTheme())
 void initNative()
@@ -29,6 +29,6 @@ if (!waitlistPage) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {waitlistPage ? <Waitlist /> : <App />}
+    {waitlistPage ? null : <App />}
   </StrictMode>,
 )

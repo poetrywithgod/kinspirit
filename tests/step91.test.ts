@@ -1,56 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { rpc, rpcPublic } = vi.hoisted(() => ({ rpc: vi.fn(), rpcPublic: vi.fn() }))
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('../src/supabase', async () => {
   const actual = await vi.importActual<typeof import('../src/supabase')>('../src/supabase')
-  return { ...actual, db: { ...actual.db, rpc, rpcPublic } }
+  return { ...actual, db: { ...actual.db, rpc } }
 })
 
-import { ApiError } from '../src/supabase'
 import { adminListUsers, daysUntil, minutesText, percentUsed, USERS_PAGE } from '../src/admin'
-import { isWaitlistPath, joinWaitlist, waitlistCount, waitlistProblem } from '../src/waitlist'
-
-const form = { name: 'Ada Obi', email: ' Ada@Example.com ', phone: '', country: '', device: 'iphone' as const }
+import { WAITLIST_URL, isWaitlistPath } from '../src/waitlist'
 
 beforeEach(() => {
   rpc.mockReset()
-  rpcPublic.mockReset()
 })
 
-describe('waitlist form', () => {
-  it('asks for a name and a real-looking email', () => {
-    expect(waitlistProblem({ ...form, name: ' ' })).toMatch(/name/i)
-    expect(waitlistProblem({ ...form, email: 'nope' })).toMatch(/email/i)
-    expect(waitlistProblem(form)).toBe('')
-  })
-  it('joins without a log-in, with a tidy lower-case email', async () => {
-    rpcPublic.mockResolvedValue('ok')
-    expect(await joinWaitlist(form, 'whatsapp')).toBe('ok')
-    expect(rpcPublic).toHaveBeenCalledWith('join_waitlist', expect.objectContaining({ p_email: 'ada@example.com', p_device: 'iphone', p_phone: null, p_source: 'whatsapp' }))
-    expect(rpc).not.toHaveBeenCalled()
-  })
-  it('says so when the email was already on the list', async () => {
-    rpcPublic.mockResolvedValue('already')
-    expect(await joinWaitlist(form)).toBe('already')
-  })
-  it('does not call the server for a bad form', async () => {
-    await expect(joinWaitlist({ ...form, email: 'x' })).rejects.toBeInstanceOf(ApiError)
-    expect(rpcPublic).not.toHaveBeenCalled()
-  })
-  it('only shows the head count once it is worth showing', async () => {
-    rpcPublic.mockResolvedValueOnce(7)
-    expect(await waitlistCount()).toBeNull()
-    rpcPublic.mockResolvedValueOnce(120)
-    expect(await waitlistCount()).toBe(120)
-    rpcPublic.mockRejectedValueOnce(new Error('x'))
-    expect(await waitlistCount()).toBeNull()
-  })
-  it('recognises the page address', () => {
+describe('waitlist address', () => {
+  it('sends the old links on to the separate waitlist site', () => {
     expect(isWaitlistPath('/waitlist')).toBe(true)
     expect(isWaitlistPath('/waitlist/')).toBe(true)
     expect(isWaitlistPath('/join')).toBe(true)
     expect(isWaitlistPath('/u/ada')).toBe(false)
     expect(isWaitlistPath('/')).toBe(false)
+  })
+  it('points at a different address from the app', () => {
+    expect(new URL(WAITLIST_URL).host).not.toBe('kinspirit.vercel.app')
   })
 })
 
