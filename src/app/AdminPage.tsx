@@ -6,7 +6,14 @@ import {
   SUSPEND_CHOICES,
   actionsFor,
   adminAct,
-  adminFindUsers,
+  USERS_PAGE,
+  adminLivekit,
+  adminLivekitSet,
+  adminListUsers,
+  adminWaitlist,
+  daysUntil,
+  minutesText,
+  percentUsed,
   adminLog,
   adminReports,
   adminStats,
@@ -18,6 +25,8 @@ import {
   type AdminRole,
   type AdminStats,
   type AdminUser,
+  type AdminWaitlist,
+  type LivekitUsage,
   type LogEntry,
   type Standing,
 } from '../admin'
@@ -26,10 +35,11 @@ import { Avatar } from './Avatar'
 import { BackIcon } from './icons'
 import { PatternLayer } from '../PatternLayer'
 
-type Tab = 'reports' | 'users' | 'numbers' | 'log'
+type Tab = 'reports' | 'users' | 'waitlist' | 'numbers' | 'log'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'reports', label: 'Reports' },
   { id: 'users', label: 'Users' },
+  { id: 'waitlist', label: 'Waitlist' },
   { id: 'numbers', label: 'Numbers' },
   { id: 'log', label: 'Log' },
 ]
@@ -78,7 +88,8 @@ export function AdminPage({ role, onBack }: { role: AdminRole; onBack: () => voi
           )}
           {tab === 'reports' && <ReportsList key={version} onAct={(p) => setPending(p)} onOpenUser={setWho} />}
           {tab === 'users' && <UsersTab key={version} onOpenUser={setWho} />}
-          {tab === 'numbers' && <Numbers key={version} />}
+          {tab === 'waitlist' && <WaitlistTab key={version} />}
+          {tab === 'numbers' && <Numbers key={version} role={role} />}
           {tab === 'log' && <LogList key={version} />}
         </div>
       </div>
@@ -194,21 +205,37 @@ function ReportsList({ onAct, onOpenUser }: { onAct: (p: Pending) => void; onOpe
 
 function UsersTab({ onOpenUser }: { onOpenUser: (id: string) => void }) {
   const [q, setQ] = useState('')
-  const [hits, setHits] = useState<AdminHit[] | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [term, setTerm] = useState('') // what the list is currently filtered by
+  const [rows, setRows] = useState<AdminHit[]>([])
+  const [total, setTotal] = useState(0)
+  const [busy, setBusy] = useState(true)
   const [err, setErr] = useState('')
+  const run = useRef(0)
 
-  const search = async () => {
-    const term = q.trim()
-    if (term.length < 2 || busy) return
+  // Everyone, newest first, as soon as the tab opens. A search word narrows the same list.
+  const load = useCallback(async (word: string, offset: number) => {
+    const my = ++run.current
     setBusy(true)
     setErr('')
     try {
-      setHits(await adminFindUsers(term))
+      const page = await adminListUsers(word, offset)
+      if (my !== run.current) return
+      setTotal(page.total)
+      setRows((r) => (offset === 0 ? page.rows : [...r, ...page.rows]))
     } catch (e) {
-      setErr(msgOf(e))
+      if (my === run.current) setErr(msgOf(e))
     }
-    setBusy(false)
+    if (my === run.current) setBusy(false)
+  }, [])
+
+  useEffect(() => {
+    void load('', 0)
+  }, [load])
+
+  const search = () => {
+    const word = q.trim()
+    setTerm(word)
+    void load(word, 0)
   }
 
   return (
@@ -217,18 +244,19 @@ function UsersTab({ onOpenUser }: { onOpenUser: (id: string) => void }) {
         className="admin-search"
         onSubmit={(e) => {
           e.preventDefault()
-          void search()
+          search()
         }}
       >
-        <input className="sheet-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by username" aria-label="Search by username" autoCapitalize="none" autoCorrect="off" />
-        <button type="submit" className="btn" disabled={busy || q.trim().length < 2}>
+        <input className="sheet-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by username" aria-label="Filter by username" autoCapitalize="none" autoCorrect="off" />
+        <button type="submit" className="btn" disabled={busy}>
           {busy ? '…' : 'Search'}
         </button>
       </form>
       {err && <p className="error center">{err}</p>}
-      {hits && hits.length === 0 && <p className="muted center">No one found.</p>}
+      {!err && !busy && <p className="muted admin-count">{term ? `${total.toLocaleString()} matching “${term}”` : `${total.toLocaleString()} ${total === 1 ? 'person' : 'people'} on Kinspirit, newest first`}</p>}
+      {!busy && !err && rows.length === 0 && <p className="muted center">No one found.</p>}
       <ul className="admin-list">
-        {(hits ?? []).map((h) => (
+        {rows.map((h) => (
           <li key={h.id}>
             <button type="button" className="admin-card admin-hit" onClick={() => onOpenUser(h.id)}>
               <span className="admin-name">@{h.username}</span>
@@ -241,11 +269,171 @@ function UsersTab({ onOpenUser }: { onOpenUser: (id: string) => void }) {
           </li>
         ))}
       </ul>
+      {rows.length < total && rows.length >= USERS_PAGE && (
+        <button type="button" className="btn admin-more" disabled={busy} onClick={() => void load(term, rows.length)}>
+          {busy ? 'Loading…' : `Show more (${(total - rows.length).toLocaleString()} left)`}
+        </button>
+      )}
     </>
   )
 }
 
-function Numbers() {
+function WaitlistTab() {
+  const [d, setD] = useState<AdminWaitlist | null>(null)
+  const [more, setMore] = useState<AdminWaitlist['rows']>([])
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let dead = false
+    adminWaitlist(0)
+      .then((v) => !dead && setD(v))
+      .catch((e) => !dead && setErr(msgOf(e)))
+    return () => {
+      dead = true
+    }
+  }, [])
+  if (err) return <p className="error center">{err}</p>
+  if (!d) return <p className="muted center">Loading…</p>
+  const rows = [...d.rows, ...more]
+  const loadMore = async () => {
+    setBusy(true)
+    try {
+      const next = await adminWaitlist(rows.length)
+      setMore((m) => [...m, ...next.rows])
+    } catch (e) {
+      setErr(msgOf(e))
+    }
+    setBusy(false)
+  }
+  const copyEmails = () => void navigator.clipboard?.writeText(rows.map((r) => r.email).join(', '))
+  const DEV = { android: 'Android', iphone: 'iPhone', both: 'Android + iPhone', other: '' }
+  return (
+    <>
+      <div className="admin-tiles">
+        {(
+          [
+            ['On the waitlist', d.total],
+            ['Joined this week', d.last_7d],
+            ['Android', d.android],
+            ['iPhone', d.iphone],
+          ] as [string, number][]
+        ).map(([label, n]) => (
+          <div key={label} className="admin-tile">
+            <strong>{n.toLocaleString()}</strong>
+            <span>{label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="muted admin-count" style={{ marginTop: 12 }}>
+        Sign-up page: kinspirit.vercel.app/waitlist
+        {rows.length > 0 && (
+          <>
+            {' · '}
+            <button type="button" className="link-btn" onClick={copyEmails}>
+              Copy emails shown
+            </button>
+          </>
+        )}
+      </p>
+      {rows.length === 0 && <p className="muted center">No one has joined yet.</p>}
+      <ul className="admin-list">
+        {rows.map((r) => (
+          <li key={r.id} className="admin-card wait-row">
+            <span className="admin-name">{r.name}</span>
+            <span className="muted admin-sub">
+              {r.email}
+              {r.phone ? ` · ${r.phone}` : ''}
+            </span>
+            <span className="muted admin-sub">
+              {[DEV[r.device], r.country, shortWhen(r.at)].filter(Boolean).join(' · ')}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rows.length < d.total && (
+        <button type="button" className="btn admin-more" disabled={busy} onClick={() => void loadMore()}>
+          {busy ? 'Loading…' : 'Show more'}
+        </button>
+      )}
+    </>
+  )
+}
+
+function LivekitCard({ role }: { role: AdminRole }) {
+  const [u, setU] = useState<LivekitUsage | null>(null)
+  const [err, setErr] = useState('')
+  const [edit, setEdit] = useState(false)
+  const [limit, setLimit] = useState('')
+  const [used, setUsed] = useState('')
+  const [busy, setBusy] = useState(false)
+  const reload = useCallback(() => {
+    adminLivekit()
+      .then((v) => {
+        setU(v)
+        setLimit(String(v.limit))
+      })
+      .catch((e) => setErr(msgOf(e)))
+  }, [])
+  useEffect(reload, [reload])
+  if (err) return <p className="error center admin-meter">{err}</p>
+  if (!u) return null
+  const pct = percentUsed(u)
+  const left = Math.max(0, u.limit - u.used)
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const l = Number(limit)
+    if (!Number.isFinite(l) || l < 1) return setErr('Enter the plan minutes as a number, for example 5000.')
+    setBusy(true)
+    try {
+      await adminLivekitSet(Math.round(l), used.trim() === '' ? null : Number(used))
+      setEdit(false)
+      setUsed('')
+      setErr('')
+      reload()
+    } catch (x) {
+      setErr(msgOf(x))
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="admin-meter">
+      <h3>Call minutes left this month</h3>
+      <strong>{minutesText(left)}</strong>
+      <div className={`bar${pct >= 100 ? ' full' : pct >= 80 ? ' warn' : ''}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Plan used">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <small>
+        {minutesText(u.used)} used of {minutesText(u.limit)} ({pct}%). Resets in {daysUntil(u.resets_on)} day{daysUntil(u.resets_on) === 1 ? '' : 's'}, on the 1st.
+        {pct >= 100 ? ' The free plan is full: new calls will fail until it resets.' : pct >= 80 ? ' Running low: consider upgrading the LiveKit plan.' : ''}
+      </small>
+      <small>
+        {u.since ? `Counting since ${shortWhen(u.since)}. Time before that is not included unless you enter it below.` : 'No calls counted yet. If this stays empty after a call, the LiveKit webhook is not set up (see the Step 91 README).'}
+      </small>
+      {role === 'owner' &&
+        (edit ? (
+          <form onSubmit={(e) => void save(e)}>
+            <label className="wl-label">
+              Plan minutes per month
+              <input className="sheet-input" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} />
+            </label>
+            <label className="wl-label">
+              Minutes already used this month (from the LiveKit dashboard, optional)
+              <input className="sheet-input" inputMode="numeric" value={used} onChange={(e) => setUsed(e.target.value)} placeholder="Leave empty to keep as is" />
+            </label>
+            <button type="submit" className="btn" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          </form>
+        ) : (
+          <button type="button" className="link-btn" onClick={() => setEdit(true)}>
+            Change plan size or correct the count
+          </button>
+        ))}
+    </div>
+  )
+}
+
+function Numbers({ role }: { role: AdminRole }) {
   const [s, setS] = useState<AdminStats | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -271,6 +459,7 @@ function Numbers() {
   ]
   return (
     <div className="admin-tiles">
+      <LivekitCard role={role} />
       {tiles.map(([label, n]) => (
         <div key={label} className="admin-tile">
           <strong>{n.toLocaleString()}</strong>

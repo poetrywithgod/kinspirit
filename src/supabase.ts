@@ -331,6 +331,15 @@ function setupHint(e: unknown): never {
 }
 
 export const db = {
+  /** A call that needs no log-in (the public waitlist page). */
+  async rpcPublic<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+    try {
+      return await call<T>(`/rest/v1/rpc/${fn}`, { body: args })
+    } catch (e) {
+      return setupHint(e)
+    }
+  },
+
   async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
     try {
       return await call<T>(`/rest/v1/rpc/${fn}`, { body: args, token: await accessToken() })
