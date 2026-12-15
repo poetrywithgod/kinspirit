@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, MAX_AUDIO_BYTES, MAX_MEDIA_BYTES, audioPath, deleteMessage, editMessage, fetchMessages, fetchFrom, groupRules, type GroupRules, setTypingRpc, whoTyping, markRead, myId, sendAudio, sendMedia, sendMessage, sendVoice, groupMembers, type Message, type Person } from '../api'
+import { AudioLibrary } from './AudioLibrary'
+import { isAndroid } from '../native'
 import { AUDIO_ACCEPT, DOCUMENT_ACCEPT, isAudioFile, claimPick, isImage, readable, isVideo, prepareImage, probeVideo, typeOf, type Prepared } from '../media'
 import { keepOwnMedia } from '../mediaStore'
 import { Lightbox } from './Lightbox'
@@ -148,6 +150,7 @@ export function ChatView({
   const [attach, setAttach] = useState(false)
   // "Audio file": the audio already on this phone through Kinspirit, plus a way to browse the phone's files.
   const [audioSheet, setAudioSheet] = useState(false)
+  const [phoneAudio, setPhoneAudio] = useState(false) // Android app: list of the phone's own audio files
   const audioBrowse = useRef<HTMLInputElement>(null)
   const [audioPicked, setAudioPicked] = useState<Set<string>>(new Set())
   const [audioFilter, setAudioFilter] = useState('')
@@ -1092,6 +1095,20 @@ export function ChatView({
         })}
       </div>
 
+      {phoneAudio && (
+        <AudioLibrary
+          onClose={() => setPhoneAudio(false)}
+          onBrowse={() => {
+            setPhoneAudio(false)
+            audioBrowse.current?.click()
+          }}
+          onPick={(files) => {
+            setPhoneAudio(false)
+            void pickFiles(files, 'audio')
+          }}
+        />
+      )}
+
       {audioSheet && (
         <div className="sheet-backdrop" role="presentation" onClick={() => setAudioSheet(false)}>
           <div className="sheet audio-sheet" role="dialog" aria-label="Send audio" onClick={(e) => e.stopPropagation()}>
@@ -1101,10 +1118,11 @@ export function ChatView({
               className="menu-item"
               onClick={() => {
                 setAudioSheet(false)
-                audioBrowse.current?.click()
+                if (isAndroid()) setPhoneAudio(true)
+                else audioBrowse.current?.click()
               }}
             >
-              <MusicIcon /> Choose audio from phone storage
+              <MusicIcon /> {isAndroid() ? 'Audio on this phone' : 'Choose audio from phone storage'}
             </button>
             <p className="muted small">
               This opens your phone's files. Tap the ☰ menu and choose Audio (or Downloads) to find your MP3s. You can also share a song to

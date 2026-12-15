@@ -21,6 +21,7 @@ import { stop } from '../player'
 import { stopVoice } from '../voice'
 import { leaveCall, resumeCall } from '../call'
 import { hasShared, takeShared } from '../share'
+import { watchNativeShared } from '../nativeFiles'
 import { ShareTo } from './ShareTo'
 import { CallLayer, IncomingLayer } from './CallScreen'
 import { pollIncoming } from '../incoming'
@@ -141,6 +142,15 @@ function Shell({
     history.replaceState(null, '', location.pathname)
     void takeShared().then((f) => f.length > 0 && setSharing(f))
   }, [])
+  // Android app: files shared from WhatsApp, Files, Music or Gallery. Show "Send to…" even if a chat is open.
+  useEffect(
+    () =>
+      watchNativeShared((f) => {
+        setChat(null)
+        setSharing(f)
+      }),
+    [],
+  )
   // Tapping a notification opens that chat.
   useEffect(() => {
     const open = async (cid: string) => {

@@ -11,13 +11,15 @@ import App from './App.tsx'
 import { Waitlist } from './screens/Waitlist'
 import { isWaitlistPath } from './waitlist'
 import { applyTheme, getTheme } from './theme'
-import { initNative } from './native'
+import { initNative, isNative } from './native'
+import { watchForUpdate } from './updateNotice'
 import { captureCall, captureGroup, captureInvite, captureMeeting } from './invite'
 
 const waitlistPage = isWaitlistPath(location.pathname)
 
 applyTheme(getTheme())
 void initNative()
+if (!isNative()) watchForUpdate()
 if (!waitlistPage) {
   captureInvite()
   captureMeeting()
