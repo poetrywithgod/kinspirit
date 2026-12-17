@@ -20,6 +20,8 @@ import { profileLink, shareProfile } from '../invite'
 import { setDataSaver, useDataSaver } from '../dataSaver'
 import { LABEL, recSupport, setRecFormat, useRecFormat, type RecFormat } from '../recfmt'
 import { refreshBlocks, unblockPerson, useBlocks } from '../blocks'
+import { isAndroid } from '../native'
+import { CHECK_UPDATE_EVENT } from '../appUpdate'
 
 const OPTIONS: { id: ThemePref; label: string }[] = [
   { id: 'system', label: 'Match phone' },
@@ -376,6 +378,13 @@ export function SettingsTab({
           {out ? 'Logging out…' : 'Log out'}
         </button>
       </div>
+      {isAndroid() && (
+        <div className="settings-card">
+          <button type="button" className="btn btn-quiet" onClick={() => window.dispatchEvent(new Event(CHECK_UPDATE_EVENT))}>
+            Check for updates
+          </button>
+        </div>
+      )}
       <p className="muted small center" aria-label="App version">
         App version {typeof __BUILD_TIME__ === 'string' ? new Date(__BUILD_TIME__).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}
       </p>

@@ -11,6 +11,7 @@ import { registerChatOpener } from '../openChat'
 import { resyncPush } from '../push'
 import { takePendingChat } from '../nativePush'
 import { PushPrompt } from './PushPrompt'
+import { AppUpdates } from './AppUpdates'
 import { PatternLayer } from '../PatternLayer'
 import { NewGroup } from './NewGroup'
 import { ChatView } from './ChatView'
@@ -388,6 +389,7 @@ export function AppShell(props: {
       <CallLayer />
       <IncomingLayer />
       <PushPrompt />
+      <AppUpdates />
     </>
   )
 }
