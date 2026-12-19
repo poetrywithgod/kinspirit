@@ -35,6 +35,7 @@ import { ContactPicker } from './ContactPicker'
 import { BackIcon, DotsIcon, ImageIcon, PlusIcon } from './icons'
 import { shortWhen } from '../time'
 import { copyGroupLink, groupLink, shareGroup } from '../invite'
+import { QrSheet } from './QrSheet'
 import { ProfileView } from './ProfileView'
 import { ChatMedia } from './ChatMedia'
 
@@ -66,6 +67,7 @@ export function GroupInfo({
   const [profile, setProfile] = useState<Person | null>(null)
   const [error, setError] = useState('')
   const [sheet, setSheet] = useState<Sheet>(null)
+  const [qrOpen, setQrOpen] = useState(false)
   const [title, setTitle] = useState(chat.name)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -341,6 +343,12 @@ export function GroupInfo({
                       </button>
                     </div>
                     {linkNote && <p className="notice" role="status">{linkNote}</p>}
+                    <button type="button" className="btn btn-quiet qr-open" onClick={() => setQrOpen(true)}>
+                      Show QR code
+                    </button>
+                    {qrOpen && (
+                      <QrSheet title={chat.name} caption="Scan to join this group on Kinspirit" link={groupLink(link)} photo={cover} onClose={() => setQrOpen(false)} />
+                    )}
                     <div className="sheet-actions">
                       <button type="button" className="mini-btn" onClick={() => setSheet({ kind: 'reset' })}>
                         New link

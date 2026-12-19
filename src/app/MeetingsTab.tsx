@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ApiError, cancelMeeting, createMeeting, meetingDetails, myMeetings, type Meeting, type Person } from '../api'
 import { joinCall } from '../call'
 import { meetingLink, shareMeeting } from '../invite'
+import { QrSheet } from './QrSheet'
 import { usePolling } from '../usePolling'
 import { ContactPicker } from './ContactPicker'
 import { PlusIcon } from './icons'
@@ -36,6 +37,7 @@ export function MeetingsTab({ linkId, onLinkDone }: { linkId?: string | null; on
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [scheduling, setScheduling] = useState(false)
+  const [qrFor, setQrFor] = useState<Meeting | null>(null)
   const [shown, setShown] = useState<Meeting | null>(null) // a meeting opened from a link
 
   const load = async () => {
@@ -123,6 +125,9 @@ export function MeetingsTab({ linkId, onLinkDone }: { linkId?: string | null; on
           <button type="button" className="btn btn-quiet" onClick={() => void share(m)}>
             Share link
           </button>
+          <button type="button" className="btn btn-quiet" onClick={() => setQrFor(m)}>
+            QR code
+          </button>
           {m.is_host && (
             <button type="button" className="btn btn-quiet" onClick={() => void cancel(m)}>
               Cancel meeting
@@ -167,6 +172,10 @@ export function MeetingsTab({ linkId, onLinkDone }: { linkId?: string | null; on
           <h2 className="list-head">Recent</h2>
           <ul className="meeting-list">{past.map(card)}</ul>
         </>
+      )}
+
+      {qrFor && (
+        <QrSheet title={qrFor.title} caption="Scan to join this meeting on Kinspirit" link={meetingLink(qrFor.id)} onClose={() => setQrFor(null)} />
       )}
 
       {scheduling && (

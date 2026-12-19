@@ -37,6 +37,9 @@ import { BibleSheet } from './BibleSheet'
 import { VerseBanner } from './VerseBanner'
 import { ParticipantSheet } from './ParticipantSheet'
 import { callLink, shareCallLink, shareMeeting } from '../invite'
+import { isAndroid } from '../native'
+import { QrSheet } from './QrSheet'
+import { SpeakerSheet } from './SpeakerSheet'
 import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
@@ -65,6 +68,8 @@ export function CallLayer() {
   const [chatOpen, setChatOpen] = useState(false)
   const [presentSheet, setPresentSheet] = useState(false)
   const [bibleOpen, setBibleOpen] = useState(false)
+  const [speakerOpen, setSpeakerOpen] = useState(false)
+  const [callQr, setCallQr] = useState<string | null>(null)
   const [bibleStart, setBibleStart] = useState<Passage | null>(null)
   const [minAt, setMinAt] = useState(0) // the verse I tucked away (a new verse opens by itself)
   // The tools panel can fold away so more of the people (or videos) show. The choice is remembered.
@@ -99,12 +104,17 @@ export function CallLayer() {
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkMsg, setLinkMsg] = useState('')
   /** The call link: copy it, share it with the phone's share menu, or make a new one (the old one then stops working). */
-  const callLinkAction = async (what: 'copy' | 'share' | 'new') => {
+  const callLinkAction = async (what: 'copy' | 'share' | 'new' | 'qr') => {
     if (linkBusy) return
     setLinkBusy(true)
     setLinkMsg('')
     try {
       const code = await callLinkMake(c.cid, what === 'new')
+      if (what === 'qr') {
+        setCallQr(callLink(code))
+        setLinkBusy(false)
+        return
+      }
       const r = await shareCallLink(c.title, code, what === 'share' ? 'share' : 'copy')
       setLinkMsg(
         r === 'failed' && what === 'share'
@@ -363,7 +373,7 @@ export function CallLayer() {
         </button>
         {dockOpen && (
         <div className="dock-grid">
-          <button type="button" className="ctl" onClick={() => void cycleSpeaker()}>
+          <button type="button" className="ctl" onClick={() => (isAndroid() ? setSpeakerOpen(true) : void cycleSpeaker())}>
             <SpeakerIcon />
             <span>Speaker</span>
           </button>
@@ -536,6 +546,10 @@ export function CallLayer() {
         />
       )}
 
+      {speakerOpen && <SpeakerSheet onClose={() => setSpeakerOpen(false)} />}
+
+      {callQr && <QrSheet title={c.title || 'Kinspirit call'} caption="Scan to join this call on Kinspirit" link={callQr} onClose={() => setCallQr(null)} />}
+
       {adding && (
         <div className="sheet-wrap" onClick={() => setAdding(null)}>
           <div className="sheet" role="dialog" aria-label="Add someone to the call" onClick={(e) => e.stopPropagation()}>
@@ -548,6 +562,9 @@ export function CallLayer() {
                 </button>
                 <button type="button" className="btn btn-quiet" disabled={linkBusy} onClick={() => void callLinkAction('share')}>
                   Share…
+                </button>
+                <button type="button" className="btn btn-quiet" disabled={linkBusy} onClick={() => void callLinkAction('qr')}>
+                  QR code
                 </button>
               </div>
               {linkMsg && (

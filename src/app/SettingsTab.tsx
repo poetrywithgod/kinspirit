@@ -22,6 +22,7 @@ import { LABEL, recSupport, setRecFormat, useRecFormat, type RecFormat } from '.
 import { refreshBlocks, unblockPerson, useBlocks } from '../blocks'
 import { isAndroid } from '../native'
 import { CHECK_UPDATE_EVENT } from '../appUpdate'
+import { QrSheet } from './QrSheet'
 
 const OPTIONS: { id: ThemePref; label: string }[] = [
   { id: 'system', label: 'Match phone' },
@@ -82,6 +83,7 @@ export function SettingsTab({
   const recFmt = useRecFormat()
   const recOk = recSupport()
   const [shareMsg, setShareMsg] = useState('')
+  const [qrOpen, setQrOpen] = useState(false)
   const [disc, setDisc] = useState<boolean | null>(null)
   useEffect(() => {
     void myDiscoverable().then(setDisc).catch(() => undefined)
@@ -291,8 +293,14 @@ export function SettingsTab({
           >
             Share my link
           </button>
+          <button type="button" className="btn btn-quiet" onClick={() => setQrOpen(true)}>
+            QR code
+          </button>
         </div>
         {shareMsg && <p className="muted" role="status">{shareMsg}</p>}
+        {qrOpen && (
+          <QrSheet title={`@${username}`} caption="Scan to chat with me on Kinspirit" link={profileLink(username)} photo={avatar} onClose={() => setQrOpen(false)} />
+        )}
       </div>
 
       <div className="settings-card">

@@ -1,0 +1,10 @@
+/* QR code sheet and the speaker chooser */
+.qr-sheet { text-align: center; max-height: 92vh; overflow-y: auto; }
+.qr-canvas { display: block; width: min(100%, 320px); height: auto; margin: 4px auto 8px; border-radius: 16px; background: #fff; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.25); }
+.qr-help { margin: 4px 8px 8px; font-size: 14px; }
+.qr-open { margin-top: 8px; width: 100%; justify-content: center; }
+
+.speaker-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 8px; }
+.speaker-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 16px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 16px; background: transparent; color: inherit; font: 600 16px var(--font-body); text-align: left; }
+.speaker-item.on { border-color: var(--primary); background: rgba(128, 128, 128, 0.16); }
+.speaker-item .tick { margin-left: auto; font-weight: 700; }

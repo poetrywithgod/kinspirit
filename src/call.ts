@@ -1,5 +1,6 @@
 // Calls. One call at a time; it lives outside React so it keeps going while you move around the app.
 import { callServiceOff, callServiceOn, callServiceRunning } from './nativeCall'
+import { resetRoutes } from './nativeSpeaker'
 import { useSyncExternalStore } from 'react'
 import {
   AudioPresets,
@@ -200,6 +201,7 @@ function refresh() {
 function cleanup(reason = '') {
   micWanted = false
   void callServiceOff()
+  void resetRoutes()
   awayIds.clear()
   window.clearTimeout(refreshTimer)
   window.clearTimeout(peerGone)
