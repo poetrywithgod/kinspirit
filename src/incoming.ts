@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { answerCall, declineCall, incomingCalls, type IncomingCall } from './api'
 import { getCall, joinCall } from './call'
+import { warmCall } from './callRoom'
 
 let current: IncomingCall | null = null
 let busy = false
@@ -10,6 +11,7 @@ const subs = new Set<() => void>()
 const set = (c: IncomingCall | null) => {
   if ((c?.id ?? '') === (current?.id ?? '')) return
   current = c
+  if (c) warmCall() // so answering connects quickly
   c ? startRing() : stopRing()
   subs.forEach((f) => f())
 }

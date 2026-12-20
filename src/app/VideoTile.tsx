@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'react'
-import type { VideoTrack } from 'livekit-client'
 
 /** One camera picture on the call screen. `mirror` flips my own picture like a mirror. */
-export function VideoTile({ track, name, mirror = false, className = '' }: { track: VideoTrack; name: string; mirror?: boolean; className?: string }) {
+export function VideoTile({ track, name, mirror = false, className = '' }: { track: MediaStreamTrack; name: string; mirror?: boolean; className?: string }) {
   const el = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const v = el.current
     if (!v) return
-    track.attach(v)
+    v.srcObject = new MediaStream([track])
+    void v.play().catch(() => undefined)
     return () => {
-      track.detach(v)
+      v.srcObject = null
     }
   }, [track])
   return (

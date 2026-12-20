@@ -14,7 +14,7 @@ export default defineConfig({
   // Adds the -webkit- versions and old-browser equivalents (inset, etc.) that iPhones before iOS 15 / 16 need.
   css: { transformer: 'lightningcss', lightningcss: { targets: browserslistToTargets(browserslist(OLD_PHONES)) } },
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
-  resolve: process.env.FAKE_LK ? { alias: { 'livekit-client': process.env.FAKE_LK } } : undefined,
+  resolve: process.env.FAKE_AGORA ? { alias: { 'agora-rtc-sdk-ng': process.env.FAKE_AGORA, 'agora-rtm': process.env.FAKE_AGORA_RTM ?? process.env.FAKE_AGORA } } : undefined,
   plugins: [
     react(),
     // One modern bundle (older syntax, so iOS 12+ can read it) plus only the polyfills those phones are missing.
@@ -24,7 +24,7 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
-      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js', '**/amrWorker-*.js'] },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js', '**/amrWorker-*.js', '**/AgoraRTC_N-*.js', '**/agora-rtm-*.js'] },
       includeAssets: ['logo-mark.png', 'logo-word.png'],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       manifest: {

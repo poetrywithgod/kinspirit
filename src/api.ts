@@ -5,6 +5,7 @@ import { disablePush } from './push'
 import { WHATSAPP_NUMBER } from './config'
 import { audioType } from './mime'
 import { EMAIL_OTP_LENGTH } from './config'
+import type { Pass, ScreenPass } from './callRoom'
 import { ApiError, auth, consumeAuthRedirect, currentSession, db, functions, onSessionFromOtherTab, storage } from './supabase'
 
 export { ApiError, EMAIL_OTP_LENGTH, WHATSAPP_NUMBER, consumeAuthRedirect, onSessionFromOtherTab }
@@ -623,12 +624,14 @@ export const callRow = async (mid: string) =>
   (await db.select<Message>(`messages?id=eq.${mid}&select=id,call_status,call_ringing_at,call_answered_at`))[0] ?? null
 
 // ---- calls ----
-export type CallPass = { url: string; token: string; role: 'host' | 'member'; locked: boolean }
-export const callPass = (cid: string) => functions.invoke<CallPass>('livekit-token', { action: 'join', cid })
+export type CallPass = Pass
+export const callPass = (cid: string) => functions.invoke<CallPass>('agora-token', { action: 'join', cid })
+/** A second pass, for the separate connection that carries my screen share. */
+export const screenPass = (cid: string) => functions.invoke<ScreenPass>('agora-token', { action: 'screen', cid })
 export const callStatus = (cid: string) =>
-  functions.invoke<{ active: boolean; count: number }>('livekit-token', { action: 'status', cid })
-export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute', identity?: string) =>
-  functions.invoke<{ ok: boolean }>('livekit-token', { action, cid, identity })
+  functions.invoke<{ active: boolean; count: number }>('agora-token', { action: 'status', cid })
+export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute' | 'end', identity?: string) =>
+  functions.invoke<{ ok: boolean }>('agora-token', { action, cid, identity })
 
 
 // ---- edit and delete ----

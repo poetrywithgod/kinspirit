@@ -2,26 +2,12 @@
 import { callServiceOff, callServiceOn, callServiceRunning } from './nativeCall'
 import { resetRoutes } from './nativeSpeaker'
 import { useSyncExternalStore } from 'react'
-import {
-  AudioPresets,
-  ConnectionState,
-  DisconnectReason,
-  LocalVideoTrack,
-  Room,
-  RoomEvent,
-  ScreenSharePresets,
-  Track,
-  VideoPresets,
-  VideoPresets43,
-  createLocalVideoTrack,
-  type Participant,
-  type RemoteTrack,
-  type VideoTrack,
-} from 'livekit-client'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
-import { decodeVerseMsg, encodeVerseMsg, type Shown } from './bible/verses'
-import { ApiError, type CallPass, answerCall, avatarsFor, inviteToCall, callHost, callPass, callRow, callStatus, endCall, startCallRpc } from './api'
+import { decodeVerseMsg, encodeVerseText, type Shown } from './bible/verses'
+import { ApiError, type CallPass, answerCall, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc } from './api'
+import { CallRoom, isDenied, warmCall } from './callRoom'
+import type { Wire } from './callWire'
 import { addLocalAudio } from './library'
 import { EXTENSION, LABEL, RECORDER_TYPES, getRecFormat, resolveRecFormat, type RecFormat } from './recfmt'
 import { canEncodeMp3, startMp3, type Mp3Stream } from './mp3'
@@ -101,8 +87,7 @@ function set(p: Partial<CallState>) {
   subs.forEach((f) => f())
 }
 
-let room: Room | null = null
-const audioEls = new Map<string, HTMLMediaElement>()
+let room: CallRoom | null = null
 let refreshTimer = 0
 let watchTimer = 0
 let peerSeen = false
@@ -114,12 +99,21 @@ const awayIds = new Set<string>() // people who switched to another app (their p
 let rejoining = false
 const stopWatch = () => window.clearInterval(watchTimer)
 
-const roleOf = (p: Participant): 'host' | 'member' => {
-  try {
-    return (JSON.parse(p.metadata || '{}') as { role?: string }).role === 'host' ? 'host' : 'member'
-  } catch {
-    return 'member'
-  }
+// Usernames of the people in the call, looked up once and kept.
+const nameCache = new Map<string, string>()
+const nameAsked = new Set<string>()
+const nameOf = (id: string) => nameCache.get(id)
+
+function loadNames(ids: string[]) {
+  const need = ids.filter((i) => !nameCache.has(i) && !nameAsked.has(i) && !i.startsWith('uid:'))
+  if (!need.length) return
+  need.forEach((i) => nameAsked.add(i))
+  void usernamesFor(need)
+    .then((m) => {
+      m.forEach((name, id) => nameCache.set(id, name))
+      refresh()
+    })
+    .catch(() => need.forEach((i) => nameAsked.delete(i))) // try again at the next refresh
 }
 
 // Profile photos of the people in the call, looked up once and kept (photos change rarely).
@@ -144,23 +138,24 @@ function refresh() {
   refreshTimer = window.setTimeout(() => {
     if (!room) return
     if (st.phase === 'live' && micWanted) void callServiceOn(st.title || 'Kinspirit call')
-    const all: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()]
-    const people: Row[] = all
-      .map((p) => ({
-        id: p.identity,
-        name: p.name || 'Guest',
-        muted: !p.isMicrophoneEnabled,
-        speaking: p.isSpeaking,
-        host: roleOf(p) === 'host',
-        me: p === room!.localParticipant,
-        away: awayIds.has(p.identity),
-        video: p.isCameraEnabled,
-        sharing: p.isScreenShareEnabled,
-        avatar: avatarCache.get(p.identity) ?? null,
-      }))
-      .sort((a, b) => Number(b.me) - Number(a.me) || Number(b.host) - Number(a.host) || a.name.localeCompare(b.name))
+    const r = room
+    const row = (id: string, o: Omit<Row, 'id' | 'name' | 'host' | 'avatar'>): Row => ({
+      id,
+      name: id === r.me ? r.name : (nameOf(id) ?? 'Guest'),
+      host: !id.startsWith('uid:') && r.hosts.has(id),
+      avatar: avatarCache.get(id) ?? null,
+      ...o,
+    })
+    const people: Row[] = [
+      row(r.me, { muted: !r.micOn, speaking: r.iAmSpeaking && r.micOn, me: true, away: false, video: r.camOn, sharing: r.sharing }),
+      ...r.peers().map((pe) => {
+        const id = pe.userId ?? `uid:${pe.uid}`
+        return row(id, { muted: !pe.hasAudio, speaking: pe.speaking && pe.hasAudio, me: false, away: awayIds.has(id), video: pe.hasVideo, sharing: pe.sharing })
+      }),
+    ].sort((a, b) => Number(b.me) - Number(a.me) || Number(b.host) - Number(a.host) || a.name.localeCompare(b.name))
     if (people.length > 1) peerSeen = true
     loadAvatars(people.map((p) => p.id))
+    loadNames(people.map((p) => p.id))
     // One-to-one: if the other person disappears (closed the app, lost signal, refreshed the page) wait a while
     // for them to come back before calling it over. Pressing End ends it at once (see watchEnded).
     if (st.direct && peerSeen && people.length === 1 && st.phase === 'live') {
@@ -179,21 +174,13 @@ function refresh() {
       peerGone = 0
       set({ peerAway: false })
     }
-    let locked = false
-    try {
-      locked = (JSON.parse(room.metadata || '{}') as { locked?: boolean }).locked === true
-    } catch {
-      /* no metadata */
-    }
     set({
       people,
       ...(people.length > 1 && st.dial !== 'none' ? { dial: 'none' as const } : {}),
-      locked,
-      micOn: room.localParticipant.isMicrophoneEnabled,
-      camOn: room.localParticipant.isCameraEnabled,
-      sharing: room.localParticipant.isScreenShareEnabled,
-      ...(room.localParticipant.isScreenShareEnabled || !st.present ? {} : { present: null }),
-      canSpeak: room.localParticipant.permissions?.canPublish !== false,
+      micOn: r.micOn,
+      camOn: r.camOn,
+      sharing: r.sharing,
+      ...(r.sharing || !st.present ? {} : { present: null }),
     })
   }, 120)
 }
@@ -213,13 +200,11 @@ function cleanup(reason = '') {
   void wake?.release().catch(() => {})
   wake = null
   stopMixer(true)
-  audioEls.forEach((el) => el.remove())
-  audioEls.clear()
   silenced.clear()
   stopPresenting()
   const r = room
   room = null
-  void r?.disconnect()
+  void r?.close()
   st = { ...idle, error: reason }
   subs.forEach((f) => f())
 }
@@ -275,21 +260,18 @@ async function holdScreenAwake() {
 }
 /** Tell the others I left / came back to the app (phones pause the microphone while an app is in the background). */
 function announceAway(away: boolean) {
-  void room?.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ away })), { reliable: true, topic: 'away' }).catch(() => {})
+  void room?.send({ k: 'away', v: away }).catch(() => {})
 }
 
 /** After coming back to the app: if the browser paused or dropped my microphone, switch it on again. */
 async function ensureMic(showNote: boolean) {
   if (!room || !micWanted || !st.canSpeak || st.phase !== 'live') return
-  const broken = () => {
-    const t = room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
-    return !t || t.isMuted || t.mediaStreamTrack.readyState === 'ended' || t.mediaStreamTrack.muted
-  }
   await wait(700) // the browser needs a moment to hand the microphone back
-  if (!broken()) return
+  const r = room
+  if (!r || r !== room || (!r.micBroken() && r.micOn)) return
   try {
-    await room.localParticipant.setMicrophoneEnabled(false)
-    await room.localParticipant.setMicrophoneEnabled(true)
+    await r.restartMic()
+    remixLocal()
     if (showNote) set({ notice: 'Welcome back. Your microphone is on again.' })
   } catch {
     set({ notice: 'Your phone stopped the microphone while Kinspirit was in the background. Tap Mute, then the mic again to speak.' })
@@ -302,118 +284,121 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') return callServiceRunning() ? undefined : announceAway(true)
   announceAway(false)
   void holdScreenAwake()
-  void room?.startAudio().catch(() => {})
+  room?.resumeSound()
   void ensureMic(true)
   refresh()
 })
 
+/** What happens when the others do something (messages over Agora Signaling). */
+function onWire(r: CallRoom, from: string, m: Wire, direct: boolean) {
+  if (room !== r) return
+  if (m.k === 'away') {
+    if (m.v) awayIds.add(from)
+    else awayIds.delete(from)
+    return refresh()
+  }
+  if (m.k === 'verse') {
+    const v = decodeVerseMsg(m.m)
+    if (!v) return
+    // While microphones are locked only hosts may take the floor (the same rule as speaking).
+    if (st.locked && !r.hosts.has(from)) return
+    if (v.t === 'clear') {
+      if (st.shown) set({ shown: null })
+      return
+    }
+    set({ shown: { p: v.p, label: v.label, verses: v.verses, ...(v.cr ? { cr: v.cr } : {}), by: nameOf(from) || 'Someone', byId: from, at: Date.now() } })
+    return
+  }
+  if (m.k === 'rec') return set({ recording: m.on, recordingBy: m.on ? (nameOf(from) ?? 'The host') : '' })
+  // Host commands (the sender is already checked to be a host).
+  if (m.k === 'lock') return applyLock(m.on)
+  if (m.k === 'mute_all' || (m.k === 'mute' && direct)) {
+    if (st.role === 'host') return
+    if (micWanted || r.micOn) {
+      micWanted = false
+      void r.setMic(false).then(refresh).catch(() => undefined)
+      set({ notice: 'A host muted you.' })
+    }
+    return
+  }
+  if (m.k === 'remove' && direct) cleanup('You were removed from the call.')
+  if (m.k === 'end') cleanup('The host ended the call.')
+}
+
+/** Microphones locked or unlocked by a host. While locked only hosts can speak, show or share. */
+function applyLock(on: boolean) {
+  const host = st.role === 'host'
+  set({ locked: on, canSpeak: !on || host })
+  if (!room || host) return
+  if (on) {
+    micWanted = false
+    const r = room
+    void Promise.allSettled([r.setMic(false), r.setCamera(false, false), r.stopShare()]).then(refresh)
+    stopPresenting()
+    set({ notice: 'The host has locked microphones.' })
+  } else {
+    set({ notice: 'Microphones unlocked. Tap the mic to speak.' })
+  }
+}
+
 /** Opens the room: gets a pass, connects and wires up events. Used for joining and for coming back after a drop. */
 async function openRoom(cid: string): Promise<CallPass> {
+  warmCall() // download the call libraries while the pass is being fetched
   const pass = await retry(() => callPass(cid))
-  const r = new Room({
-    dynacast: true,
-    adaptiveStream: false,
-    publishDefaults: { audioPreset: AudioPresets.speech, dtx: true, red: true },
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  nameCache.set(pass.me, pass.name)
+  const r: CallRoom = new CallRoom(pass, {
+    onChange: () => room === r && refresh(),
+    onMessage: (from, m, direct) => onWire(r, from, m, direct),
+    onPeerJoin: (id) => {
+      if (room !== r) return
+      refresh()
+      // Someone joined: tell them what is going on (messages in a call are not replayed).
+      const s = st.shown
+      if (s && s.byId === r.me) void r.sendTo(id, { k: 'verse', m: encodeVerseText({ t: 'show', p: s.p, label: s.label, verses: s.verses, ...(s.cr ? { cr: s.cr } : {}) }) }).catch(() => {})
+      if (st.recording && st.recordingBy === 'You') void r.sendTo(id, { k: 'rec', on: true }).catch(() => {})
+      if (st.role === 'host' && st.locked) void r.sendTo(id, { k: 'lock', on: true }).catch(() => {})
+    },
+    onPeerLeave: (id) => {
+      if (room !== r) return
+      awayIds.delete(id)
+      silenced.delete(id)
+      if (st.shown?.byId === id) set({ shown: null }) // the person showing the verse left
+      refresh()
+    },
+    onReconnecting: (on) => {
+      if (room !== r) return
+      set({ reconnecting: on })
+      if (!on) refresh()
+    },
+    onClosed: (why) => {
+      if (room !== r || st.phase !== 'live') return
+      if (why === 'removed') return cleanup('You were removed from the call, or you joined it on another device.')
+      void comeBack() // dropped by the network or the server: get back in
+    },
+    onNeedSound: (on) => room === r && set({ needsSound: on }),
+    onAudioTrack: (key, t) => {
+      unmixTrack(key)
+      if (t) mixTrack(key, t)
+    },
+    onShareEnded: () => {
+      if (room !== r) return
+      slides?.stop()
+      slides = null
+      set({ present: null })
+      refresh()
+    },
+    renewPass: () => callPass(cid),
+    screenPass: () => retry(() => screenPass(cid)),
   })
   room = r
-
-  r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
-    if (track.kind === Track.Kind.Video) return refresh() // shown by the video tiles on the call screen
-    if (track.kind !== Track.Kind.Audio) return
-    const el = track.attach()
-    el.style.display = 'none'
-    document.body.appendChild(el)
-    audioEls.set(track.sid ?? String(audioEls.size), el)
-    mixTrack(track.sid ?? '', track.mediaStreamTrack)
-  })
-  r.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
-    if (track.kind === Track.Kind.Video) return refresh()
-    track.detach().forEach((el) => el.remove())
-    audioEls.delete(track.sid ?? '')
-    unmixTrack(track.sid ?? '')
-  })
-  for (const ev of [
-    RoomEvent.ParticipantConnected,
-    RoomEvent.ParticipantDisconnected,
-    RoomEvent.TrackMuted,
-    RoomEvent.TrackUnmuted,
-    RoomEvent.ActiveSpeakersChanged,
-    RoomEvent.ParticipantPermissionsChanged,
-    RoomEvent.RoomMetadataChanged,
-    RoomEvent.ParticipantMetadataChanged,
-    RoomEvent.LocalTrackPublished,
-    RoomEvent.LocalTrackUnpublished,
-  ])
-    r.on(ev, refresh)
-
-  // My own connection wobbling: the library reconnects by itself; just say so.
-  r.on(RoomEvent.Reconnecting, () => room === r && set({ reconnecting: true }))
-  r.on(RoomEvent.SignalReconnecting, () => room === r && set({ reconnecting: true }))
-  r.on(RoomEvent.Reconnected, () => {
-    if (room !== r) return
-    set({ reconnecting: false })
-    void r.startAudio().catch(() => {})
-    refresh()
-  })
-  // Browsers hold back sound until a tap (this happens after a page refresh).
-  r.on(RoomEvent.AudioPlaybackStatusChanged, () => room === r && set({ needsSound: !r.canPlaybackAudio }))
-
-  r.on(RoomEvent.DataReceived, (payload, from, _kind, topic) => {
-    if (topic === 'away' && from) {
-      try {
-        const d = JSON.parse(new TextDecoder().decode(payload)) as { away: boolean }
-        if (d.away) awayIds.add(from.identity)
-        else awayIds.delete(from.identity)
-        refresh()
-      } catch {
-        /* ignore bad data */
-      }
-      return
-    }
-    if (topic === 'verse' && from) {
-      const m = decodeVerseMsg(payload)
-      if (!m) return
-      // While microphones are locked only hosts may take the floor (the same rule as speaking).
-      if (st.locked && roleOf(from) !== 'host') return
-      if (m.t === 'clear') {
-        if (st.shown) set({ shown: null })
-        return
-      }
-      set({ shown: { p: m.p, label: m.label, verses: m.verses, ...(m.cr ? { cr: m.cr } : {}), by: from.name || 'Someone', byId: from.identity, at: Date.now() } })
-      return
-    }
-    if (topic !== 'rec') return
-    try {
-      const d = JSON.parse(new TextDecoder().decode(payload)) as { on: boolean }
-      set({ recording: d.on, recordingBy: d.on ? (from?.name ?? 'The host') : '' })
-    } catch {
-      /* ignore bad data */
-    }
-  })
-  r.on(RoomEvent.ParticipantDisconnected, (p) => {
-    awayIds.delete(p.identity)
-    silenced.delete(p.identity)
-    if (st.shown?.byId === p.identity) set({ shown: null }) // the person showing the verse left
-  })
-  // Someone joined while I am showing a verse: show it to them too (messages in a call are not replayed).
-  r.on(RoomEvent.ParticipantConnected, (p) => {
-    const s = st.shown
-    if (!s || s.byId !== r.localParticipant.identity) return
-    void r.localParticipant
-      .publishData(encodeVerseMsg({ t: 'show', p: s.p, label: s.label, verses: s.verses, ...(s.cr ? { cr: s.cr } : {}) }), { reliable: true, topic: 'verse', destinationIdentities: [p.identity] })
-      .catch(() => {})
-  })
-  r.on(RoomEvent.Disconnected, (reason) => {
-    if (room !== r) return
-    if (reason === DisconnectReason.PARTICIPANT_REMOVED) return cleanup('You were removed from the call.')
-    if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.CLIENT_INITIATED) return cleanup('The call ended.')
-    void comeBack() // dropped by the network or the server: get back in
-  })
-
-  await r.connect(pass.url, pass.token, { autoSubscribe: true })
-  await r.startAudio().catch(() => {})
-  set({ needsSound: !r.canPlaybackAudio })
+  try {
+    await r.connect()
+  } catch (e) {
+    if (room === r) room = null
+    void r.close()
+    throw e
+  }
+  set({ needsSound: false })
   return pass
 }
 
@@ -428,13 +413,15 @@ async function comeBack() {
       try {
         const old = room
         room = null
-        void old?.disconnect()
+        void old?.close()
         const pass = await openRoom(st.cid)
+        set({ role: pass.role, locked: pass.locked, canSpeak: pass.role === 'host' || !pass.locked })
         if (wantMic && (pass.role === 'host' || !pass.locked)) {
           micWanted = true
-          await room!.localParticipant.setMicrophoneEnabled(true).catch(() => {})
+          await room!.setMic(true).catch(() => {})
+          remixLocal()
         }
-        set({ reconnecting: false, role: pass.role, locked: pass.locked })
+        set({ reconnecting: false })
         refresh()
         rejoining = false
         return
@@ -469,11 +456,11 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
         set({ callId: c.id })
       }
     }
-    set({ phase: 'live', role: pass.role, startedAt: Date.now(), locked: pass.locked })
+    set({ phase: 'live', role: pass.role, startedAt: Date.now(), locked: pass.locked, canSpeak: pass.role === 'host' || !pass.locked })
     void holdScreenAwake()
     if (pass.role === 'host' || !pass.locked) {
       micWanted = true
-      await room!.localParticipant.setMicrophoneEnabled(true).catch(() => {
+      await room!.setMic(true).catch(() => {
         micWanted = false
         set({ notice: 'Microphone is blocked. Allow it in your browser to speak.' })
       })
@@ -569,6 +556,30 @@ export function leaveCall() {
   cleanup()
 }
 
+/**
+ * A host ends a group call or meeting for everyone, so nobody left behind (asleep, away from the phone) keeps burning minutes.
+ * First everybody's app is told to hang up; whoever is still connected after a moment is removed by the server.
+ */
+export async function endCallForAll(): Promise<boolean> {
+  const r = room
+  const cid = st.cid
+  if (!r || !cid || st.phase !== 'live' || st.direct || st.role !== 'host') return false
+  set({ notice: 'Ending the call for everyone…' })
+  await r.send({ k: 'end' }).catch(() => undefined) // if messages are down the server step below still removes everyone
+  await wait(1500) // time for the apps to hang up by themselves
+  if (room !== r) return true // the call ended in the meantime (for example I was dropped)
+  if (r.peers().length > 0) {
+    try {
+      await callHost(cid, 'end') // the server removes everybody still connected, and clears the lock
+    } catch (e) {
+      set({ notice: e instanceof ApiError ? e.message : 'Could not end the call for everyone. Try again.' })
+      return false
+    }
+  }
+  cleanup()
+  return true
+}
+
 export const getCall = (): CallState => st
 export const showCall = (open: boolean) => set({ open })
 export const clearCallError = () => set({ error: '', notice: '' })
@@ -576,10 +587,12 @@ export const clearCallError = () => set({ error: '', notice: '' })
 export async function toggleMic() {
   if (!room || !st.canSpeak) return
   try {
-    const next = !room.localParticipant.isMicrophoneEnabled
+    const next = !room.micOn
     micWanted = next
-    await room.localParticipant.setMicrophoneEnabled(next)
+    await room.setMic(next)
+    if (next) remixLocal()
   } catch {
+    micWanted = false
     set({ notice: 'Microphone is blocked. Allow it in your browser to speak.' })
   }
   refresh()
@@ -588,61 +601,51 @@ export async function toggleMic() {
 /** Camera on/off. Video is kept small on purpose (data is expensive): one low-resolution, low-frame-rate stream. */
 export async function toggleCamera() {
   if (!room) return
-  const lp = room.localParticipant
   try {
-    if (lp.isCameraEnabled) {
-      await lp.setCameraEnabled(false)
-    } else {
-      const saver = dataSaver()
-      await lp.setCameraEnabled(
-        true,
-        { resolution: saver ? VideoPresets43.h180.resolution : VideoPresets43.h360.resolution, facingMode: 'user' },
-        { videoEncoding: { maxBitrate: saver ? 70_000 : 150_000, maxFramerate: saver ? 10 : 15 }, simulcast: false },
-      )
+    if (room.camOn) await room.setCamera(false, false)
+    else {
+      if (!st.canSpeak) return set({ notice: 'The host has locked the call for now.' })
+      await room.setCamera(true, dataSaver())
     }
   } catch (e) {
-    const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
-    set({ notice: denied ? 'The camera is blocked. Allow it in your browser to share video.' : 'Could not start the camera. Check that no other app is using it.' })
+    set({ notice: isDenied(e) ? 'The camera is blocked. Allow it in your browser to share video.' : 'Could not start the camera. Check that no other app is using it.' })
   }
   refresh()
 }
 
 /** The camera picture of one person in the call (me or someone else), if their camera is on. */
-export function videoTrackOf(identity: string): VideoTrack | undefined {
-  if (!room) return undefined
-  const p = identity === room.localParticipant.identity ? room.localParticipant : room.remoteParticipants.get(identity)
-  const pub = p?.getTrackPublication(Track.Source.Camera)
-  return pub && !pub.isMuted ? (pub.videoTrack as VideoTrack | undefined) : undefined
+export function videoTrackOf(identity: string): MediaStreamTrack | undefined {
+  return room?.cameraOf(identity)
 }
 
 /** Sharing a screen needs a computer: phone browsers cannot do it (they can still watch). */
 export const canShareScreen = () =>
   typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
+/** Someone else is already sharing? Says so and returns true. One person shares at a time. */
+function someoneElseSharing(): boolean {
+  const other = room?.remoteSharer()
+  if (!other) return false
+  set({ notice: `${nameOf(other.identity) ?? 'Someone'} is already sharing.` })
+  return true
+}
+
 /** Starts or stops sharing my screen. One person shares at a time. */
 export async function toggleScreenShare() {
   if (!room) return
-  const lp = room.localParticipant
   try {
-    if (lp.isScreenShareEnabled) {
-      await lp.setScreenShareEnabled(false)
+    if (room.sharing) {
+      await room.stopShare()
       stopPresenting()
     } else {
       if (!canShareScreen()) return set({ notice: 'Sharing your screen works from a computer. On a phone you can present photos or show your back camera.' })
       if (st.canSpeak === false) return set({ notice: 'The host has locked sharing for now.' })
-      const other = [...room.remoteParticipants.values()].find((p) => p.isScreenShareEnabled)
-      if (other) return set({ notice: `${other.name || 'Someone'} is already sharing their screen.` })
-      const saver = dataSaver()
-      await lp.setScreenShareEnabled(
-        true,
-        { audio: false, contentHint: 'detail', resolution: (saver ? ScreenSharePresets.h720fps5 : ScreenSharePresets.h720fps15).resolution },
-        { screenShareEncoding: (saver ? ScreenSharePresets.h720fps5 : ScreenSharePresets.h720fps15).encoding, simulcast: false },
-      )
+      if (someoneElseSharing()) return
+      await room.shareScreen(dataSaver())
     }
   } catch (e) {
-    const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
     // Closing the browser's own "choose a screen" box counts as changing your mind, not as an error.
-    if (!denied) set({ notice: 'Could not share your screen. Try again.' })
+    if (!isDenied(e)) set({ notice: 'Could not share your screen. Try again.' })
   }
   refresh()
 }
@@ -650,7 +653,6 @@ export async function toggleScreenShare() {
 // ---------- presenting from a phone ----------
 
 let slides: Slideshow | null = null
-let backCam: LocalVideoTrack | null = null
 
 /** Phones cannot share their screen, but can present photos or show something with the back camera. */
 export const canPresentFromPhone = () => !canShareScreen() && typeof navigator !== 'undefined' && !!navigator.mediaDevices
@@ -658,24 +660,17 @@ export const canPresentFromPhone = () => !canShareScreen() && typeof navigator !
 function stopPresenting() {
   slides?.stop()
   slides = null
-  backCam?.stop()
-  backCam = null
+  void room?.stopShare()
   if (st.present) set({ present: null })
 }
 
-async function publishShare(track: MediaStreamTrack | LocalVideoTrack) {
-  if (!room) return
-  const lp = room.localParticipant
-  if (st.canSpeak === false) return set({ notice: 'The host has locked sharing for now.' })
-  const other = [...room.remoteParticipants.values()].find((p) => p.isScreenShareEnabled)
-  if (other) return set({ notice: `${other.name || 'Someone'} is already sharing.` })
-  const lt = track instanceof LocalVideoTrack ? track : new LocalVideoTrack(track, undefined, false)
-  const saver = dataSaver()
-  await lp.publishTrack(lt, {
-    source: Track.Source.ScreenShare,
-    simulcast: false,
-    videoEncoding: { maxBitrate: saver ? 150_000 : 400_000, maxFramerate: saver ? 3 : 5 },
-  })
+/** May I start presenting right now? (not locked, and nobody else is) */
+function canStartPresenting(): boolean {
+  if (st.canSpeak === false) {
+    set({ notice: 'The host has locked sharing for now.' })
+    return false
+  }
+  return !someoneElseSharing()
 }
 
 /** Shows the chosen photos to everyone in the call, one slide at a time. */
@@ -684,9 +679,10 @@ export async function presentSlides(files: File[]) {
   try {
     if (!canPresentSlides()) return set({ notice: 'This phone cannot present slides. Try the back camera instead.' })
     stopPresenting()
+    if (!canStartPresenting()) return
     slides = await makeSlideshow(files)
-    await publishShare(slides.track)
-    if (room.localParticipant.isScreenShareEnabled) set({ present: { index: 0, count: slides.count } })
+    await room.shareTrack(slides.track, dataSaver())
+    if (room.sharing) set({ present: { index: 0, count: slides.count } })
     else stopPresenting()
   } catch {
     stopPresenting()
@@ -706,29 +702,19 @@ export async function presentBackCamera() {
   if (!room) return
   try {
     stopPresenting()
-    const saver = dataSaver()
-    const t = await createLocalVideoTrack({ facingMode: 'environment', resolution: saver ? VideoPresets.h360.resolution : VideoPresets.h540.resolution })
-    backCam = t
-    await publishShare(t)
-    if (!room.localParticipant.isScreenShareEnabled) stopPresenting()
+    if (!canStartPresenting()) return
+    await room.shareBackCamera(dataSaver())
+    if (!room.sharing) stopPresenting()
   } catch (e) {
     stopPresenting()
-    const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
-    set({ notice: denied ? 'The camera is blocked. Allow it in your browser to share.' : 'Could not start the back camera.' })
+    set({ notice: isDenied(e) ? 'The camera is blocked. Allow it in your browser to share.' : 'Could not start the back camera.' })
   }
   refresh()
 }
 
 /** The shared screen of whoever is sharing right now (me or someone else). */
-export function screenTrack(): { track: VideoTrack; identity: string } | undefined {
-  if (!room) return undefined
-  const all: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()]
-  for (const p of all) {
-    const pub = p.getTrackPublication(Track.Source.ScreenShare)
-    const t = pub && !pub.isMuted ? (pub.videoTrack as VideoTrack | undefined) : undefined
-    if (t) return { track: t, identity: p.identity }
-  }
-  return undefined
+export function screenTrack(): { track: MediaStreamTrack; identity: string } | undefined {
+  return room?.screenOf()
 }
 
 // ---------- showing a Bible passage to the call ----------
@@ -743,8 +729,8 @@ export async function showVerse(s: Shown): Promise<boolean> {
     return false
   }
   try {
-    await room.localParticipant.publishData(encodeVerseMsg({ t: 'show', ...s }), { reliable: true, topic: 'verse' })
-    set({ shown: { ...s, by: 'You', byId: room.localParticipant.identity, at: Date.now() } })
+    await room.send({ k: 'verse', m: encodeVerseText({ t: 'show', ...s }) })
+    set({ shown: { ...s, by: 'You', byId: room.me, at: Date.now() } })
     return true
   } catch {
     set({ notice: 'Could not show the verse to the call. Try again.' })
@@ -756,7 +742,7 @@ export async function showVerse(s: Shown): Promise<boolean> {
 export async function clearVerse() {
   if (st.shown) set({ shown: null })
   if (!room) return
-  await room.localParticipant.publishData(encodeVerseMsg({ t: 'clear' }), { reliable: true, topic: 'verse' }).catch(() => {})
+  await room.send({ k: 'verse', m: encodeVerseText({ t: 'clear' }) }).catch(() => {})
 }
 
 // ---------- host controls ----------
@@ -766,9 +752,8 @@ export const isSilencedForMe = (identity: string) => silenced.has(identity)
 
 /** Turns one person's sound off or on just for me. Nobody else is affected, and it is not recorded as a host action. */
 export function silenceForMe(identity: string, on: boolean) {
-  const p = room?.remoteParticipants.get(identity)
-  if (!p) return
-  p.setVolume(on ? 0 : 1)
+  if (!room) return
+  room.silence(identity, on)
   if (on) silenced.add(identity)
   else silenced.delete(identity)
 }
@@ -776,7 +761,24 @@ export function silenceForMe(identity: string, on: boolean) {
 export async function hostAction(action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute', identity?: string) {
   if (!st.cid || st.role !== 'host') return
   try {
-    await callHost(st.cid, action, identity)
+    await callHost(st.cid, action, identity) // the server checks that I am a host, remembers the lock and removes people
+    // The server has agreed; now tell the others in the call (they only obey messages from hosts).
+    const r = room
+    if (r) {
+      try {
+        if (action === 'mute_all') await r.send({ k: 'mute_all' })
+        else if (action === 'lock_all') {
+          await r.send({ k: 'lock', on: true })
+          await r.send({ k: 'mute_all' })
+        } else if (action === 'unlock_all') await r.send({ k: 'lock', on: false })
+        else if (identity && action === 'mute') await r.sendTo(identity, { k: 'mute' })
+        else if (identity && action === 'remove') await r.sendTo(identity, { k: 'remove' })
+      } catch {
+        if (action !== 'remove') return set({ notice: 'Could not reach everyone in the call. Try again.' })
+      }
+    }
+    if (action === 'lock_all') set({ locked: true })
+    if (action === 'unlock_all') set({ locked: false })
     set({
       notice:
         action === 'mute_all'
@@ -826,7 +828,15 @@ function unmixTrack(key: string) {
 }
 
 function announceRecording(on: boolean) {
-  void room?.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({ on })), { reliable: true, topic: 'rec' })
+  void room?.send({ k: 'rec', on }).catch(() => {})
+}
+
+/** After my microphone was started again: put the new one into the recording. */
+function remixLocal() {
+  if (!ctx || !room) return
+  unmixTrack('local')
+  const m = room.micTrack()
+  if (m) mixTrack('local', m)
 }
 
 export const canRecordScreen = () =>
@@ -874,12 +884,8 @@ async function startRecordingNow(what: 'audio' | 'screen') {
   mute.gain.value = 0
   keep.connect(mute).connect(bus)
   keep.start()
-  for (const p of room.remoteParticipants.values()) {
-    for (const pub of p.audioTrackPublications.values()) {
-      if (pub.track?.mediaStreamTrack) mixTrack(pub.trackSid, pub.track.mediaStreamTrack)
-    }
-  }
-  const mine = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack
+  for (const [key, t] of room.audioTracks()) mixTrack(key, t)
+  const mine = room.micTrack()
   if (mine) mixTrack('local', mine)
 
   chunks = []
@@ -997,7 +1003,7 @@ export function stopRecording() {
     recKind: '',
     notice: k === 'screen' ? 'Screen recording saved to your Downloads.' : `Recording saved in your Audio tab as ${LABEL[recFormat]}. There you can share it, send it to a chat or save it to your phone.`,
   })
-  if (room && room.state === ConnectionState.Connected) announceRecording(false)
+  if (room && room.connected) announceRecording(false)
 }
 
 // ---------- reading the state ----------
@@ -1020,13 +1026,12 @@ export const inCallWith = (cid: string) => st.phase !== 'idle' && st.cid === cid
 export async function cycleSpeaker() {
   try {
     const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput')
-    const els = [...audioEls.values()] as (HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> })[]
-    if (list.length < 2 || !els.length || !els[0].setSinkId) {
+    if (list.length < 2 || !room?.canChooseSink) {
       return set({ notice: 'This phone does not let a web app choose the speaker. Use the volume keys or a headset. A Kinspirit phone app can add this later.' })
     }
     const at = list.findIndex((d) => d.deviceId === st.speaker)
     const next = list[(at + 1) % list.length]
-    await Promise.all(els.map((e) => e.setSinkId!(next.deviceId)))
+    await room.setSink(next.deviceId)
     set({ speaker: next.deviceId, notice: `Sound now plays on ${next.label || 'the next speaker'}.` })
   } catch {
     set({ notice: 'Could not switch the speaker on this phone.' })
@@ -1046,5 +1051,5 @@ export async function addToCall(person: { id: string; username: string }): Promi
 
 /** Tap to hear the call (needed once after a refresh, because browsers block sound until you touch the page). */
 export function enableSound() {
-  void room?.startAudio().then(() => set({ needsSound: false })).catch(() => {})
+  if (room?.resumeSound()) set({ needsSound: false })
 }

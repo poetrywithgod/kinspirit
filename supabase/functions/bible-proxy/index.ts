@@ -1,6 +1,6 @@
 // Kinspirit Bible: reads chapters from API.Bible for signed-in people, so the API key never reaches the phone.
 // Secrets needed (Edge Functions -> Secrets): API_BIBLE_KEY. Optional: API_BIBLE_URL (default https://rest.api.bible/v1).
-// Turn OFF "Enforce JWT verification" for this function: it checks the signed-in user itself below (same as livekit-token).
+// Turn OFF "Enforce JWT verification" for this function: it checks the signed-in user itself below (same as agora-token).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const cors = {

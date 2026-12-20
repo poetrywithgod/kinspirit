@@ -383,7 +383,7 @@ function LivekitCard({ role }: { role: AdminRole }) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     const l = Number(limit)
-    if (!Number.isFinite(l) || l < 1) return setErr('Enter the plan minutes as a number, for example 5000.')
+    if (!Number.isFinite(l) || l < 1) return setErr('Enter the plan minutes as a number, for example 10000.')
     setBusy(true)
     try {
       await adminLivekitSet(Math.round(l), used.trim() === '' ? null : Number(used))
@@ -405,10 +405,10 @@ function LivekitCard({ role }: { role: AdminRole }) {
       </div>
       <small>
         {minutesText(u.used)} used of {minutesText(u.limit)} ({pct}%). Resets in {daysUntil(u.resets_on)} day{daysUntil(u.resets_on) === 1 ? '' : 's'}, on the 1st.
-        {pct >= 100 ? ' The free plan is full: new calls will fail until it resets.' : pct >= 80 ? ' Running low: consider upgrading the LiveKit plan.' : ''}
+        {pct >= 100 ? ' The free plan is full: new calls will fail until it resets.' : pct >= 80 ? ' Running low: consider upgrading the Agora plan.' : ''}
       </small>
       <small>
-        {u.since ? `Counting since ${shortWhen(u.since)}. Time before that is not included unless you enter it below.` : 'No calls counted yet. If this stays empty after a call, the LiveKit webhook is not set up (see the Step 91 README).'}
+        {u.since ? `Counting since ${shortWhen(u.since)}. Time before that is not included unless you enter it below.` : 'No calls counted yet. If this stays empty after a call, the Agora webhook is not set up (see the Step 97 README).'}
       </small>
       {role === 'owner' &&
         (edit ? (
@@ -418,7 +418,7 @@ function LivekitCard({ role }: { role: AdminRole }) {
               <input className="sheet-input" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} />
             </label>
             <label className="wl-label">
-              Minutes already used this month (from the LiveKit dashboard, optional)
+              Minutes already used this month (from the Agora console usage page, optional)
               <input className="sheet-input" inputMode="numeric" value={used} onChange={(e) => setUsed(e.target.value)} placeholder="Leave empty to keep as is" />
             </label>
             <button type="submit" className="btn" disabled={busy}>

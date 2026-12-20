@@ -1,9 +1,10 @@
 {
-  "id": "96",
+  "id": "98",
   "title": "What's new in Kinspirit",
   "items": [
+    "Hosts of a group call or meeting can now choose Leave call or End call for everyone, so nobody left behind keeps the call running.",
+    "Calls now run on a new calling service. Voice and video work as before, and your data use stays low.",
     "QR codes: your profile link, group invite links, meeting links and call links can now be shown as a QR code with your photo (or the Kinspirit logo) in the middle. Friends just scan it with their phone camera.",
-    "In calls, the Speaker button now lets you pick where the sound plays: loudspeaker, phone earpiece, wired headset or Bluetooth.",
-    "Kinspirit now tells you when a new version is ready and installs it with one tap."
+    "In calls, the Speaker button now lets you pick where the sound plays: loudspeaker, phone earpiece, wired headset or Bluetooth."
   ]
 }

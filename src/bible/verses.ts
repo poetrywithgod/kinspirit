@@ -99,7 +99,8 @@ export type VerseMsg = ({ t: 'show' } & Shown) | { t: 'clear' }
 const MAX_VERSE_CHARS = 1200
 const MAX_TOTAL_CHARS = 9000
 
-export const encodeVerseMsg = (m: VerseMsg) => new TextEncoder().encode(JSON.stringify(m))
+export const encodeVerseText = (m: VerseMsg) => JSON.stringify(m)
+export const encodeVerseMsg = (m: VerseMsg) => new TextEncoder().encode(encodeVerseText(m))
 
 /** Reads a message from the call. Anything that is not a sensible passage is ignored. */
 export function decodeVerseMsg(data: Uint8Array | string): VerseMsg | null {

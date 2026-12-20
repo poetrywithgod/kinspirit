@@ -5,6 +5,7 @@ import {
   clearCallError,
   hostAction,
   leaveCall,
+  endCallForAll,
   showCall,
   canRecordScreen,
   canShareScreen,
@@ -40,6 +41,7 @@ import { callLink, shareCallLink, shareMeeting } from '../invite'
 import { isAndroid } from '../native'
 import { QrSheet } from './QrSheet'
 import { SpeakerSheet } from './SpeakerSheet'
+import { EndCallSheet } from './EndCallSheet'
 import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
@@ -69,6 +71,9 @@ export function CallLayer() {
   const [presentSheet, setPresentSheet] = useState(false)
   const [bibleOpen, setBibleOpen] = useState(false)
   const [speakerOpen, setSpeakerOpen] = useState(false)
+  const [endOpen, setEndOpen] = useState(false)
+  // A host of a group call or meeting, with others still in it, chooses between leaving and ending it for everyone.
+  const canEnd = c.phase === 'live' && !c.direct && c.role === 'host' && c.people.length > 1
   const [callQr, setCallQr] = useState<string | null>(null)
   const [bibleStart, setBibleStart] = useState<Passage | null>(null)
   const [minAt, setMinAt] = useState(0) // the verse I tucked away (a new verse opens by itself)
@@ -479,7 +484,12 @@ export function CallLayer() {
             {c.micOn ? <MicIcon /> : <MicOffIcon />}
             <span>{c.canSpeak ? (c.micOn ? 'Mute' : 'Unmute') : 'Locked'}</span>
           </button>
-          <button type="button" className="ctl leave" aria-label="Leave call" onClick={leaveCall}>
+          <button
+            type="button"
+            className="ctl leave"
+            aria-label={canEnd ? 'Leave or end the call' : 'Leave call'}
+            onClick={() => (canEnd ? setEndOpen(true) : leaveCall())}
+          >
             <HangupIcon />
             <span>{c.direct ? 'End' : 'Leave'}</span>
           </button>
@@ -547,6 +557,16 @@ export function CallLayer() {
       )}
 
       {speakerOpen && <SpeakerSheet onClose={() => setSpeakerOpen(false)} />}
+      {endOpen && c.phase === 'live' && (
+        <EndCallSheet
+          onLeave={() => {
+            setEndOpen(false)
+            leaveCall()
+          }}
+          onEnd={endCallForAll}
+          onClose={() => setEndOpen(false)}
+        />
+      )}
 
       {callQr && <QrSheet title={c.title || 'Kinspirit call'} caption="Scan to join this call on Kinspirit" link={callQr} onClose={() => setCallQr(null)} />}
 

@@ -26,7 +26,7 @@ describe('waitlist address', () => {
   })
 })
 
-describe('admin: everyone by default and the LiveKit meter', () => {
+describe('admin: everyone by default and the call minutes meter', () => {
   it('lists all users with no search word, a page at a time', async () => {
     rpc.mockResolvedValue({ total: 0, rows: [] })
     await adminListUsers('  ', 0)

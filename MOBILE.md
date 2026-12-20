@@ -2,7 +2,7 @@
 
 Kinspirit is already an installable web app. The simplest real Android app is a **Trusted Web Activity**:
 a thin Android shell that opens https://kinspirit.vercel.app full screen, with no browser bar.
-Why this and not a separate native rebuild: push notifications, calls (LiveKit), the share menu,
+Why this and not a separate native rebuild: push notifications, calls (Agora), the share menu,
 file saving and every future update keep working from the same code. You push to GitHub, Vercel
 deploys, and the app on phones updates itself. No Android Studio is needed.
 
