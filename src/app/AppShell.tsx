@@ -17,6 +17,7 @@ import { NewGroup } from './NewGroup'
 import { ChatView } from './ChatView'
 import { ChatsTab, type ChatTarget } from './ChatsTab'
 import { AudioTab } from './AudioTab'
+import { FilesTab } from './FilesTab'
 import { MiniPlayer } from './MiniPlayer'
 import { stop } from '../player'
 import { stopVoice } from '../voice'
@@ -35,14 +36,15 @@ import { usePolling } from '../usePolling'
 import { usePresenceHeartbeat } from '../presence'
 import { refreshAddedMe, clearAddedMe, useAddedMeUnseen } from '../addedMe'
 import { clearConversations, refreshConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
-import { ChatIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
+import { ChatIcon, FileIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
 
-type Tab = 'chats' | 'meetings' | 'contacts' | 'audio' | 'settings'
+type Tab = 'chats' | 'meetings' | 'contacts' | 'audio' | 'files' | 'settings'
 const TABS: { id: Tab; label: string; Icon: () => React.JSX.Element }[] = [
   { id: 'chats', label: 'Chats', Icon: ChatIcon },
   { id: 'meetings', label: 'Meetings', Icon: MeetingIcon },
   { id: 'contacts', label: 'Contacts', Icon: PeopleIcon },
   { id: 'audio', label: 'Audio', Icon: MusicIcon },
+  { id: 'files', label: 'Files', Icon: FileIcon },
   { id: 'settings', label: 'Settings', Icon: GearIcon },
 ]
 
@@ -339,6 +341,7 @@ function Shell({
         {tab === 'meetings' && <MeetingsTab linkId={meetingLink} onLinkDone={() => setMeetingLink(null)} />}
         {tab === 'contacts' && <ContactsTab onOpen={setChat} autoFocus={focusSearch} />}
         {tab === 'audio' && <AudioTab />}
+        {tab === 'files' && <FilesTab />}
         {tab === 'settings' && <SettingsTab username={username} avatar={avatar} onAvatarChange={onAvatarChange} onUsernameChange={onUsernameChange} onLogout={onLogout} />}
       </main>
 

@@ -1,0 +1,91 @@
+/* ---- in-app reader for PDF, Word, Excel and PowerPoint files ---- */
+.docv { position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column; background: #26262a; color: #fff; }
+.docv-top { flex: none; display: flex; align-items: center; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 8px 8px; background: #1a1a1d; }
+.docv-top .icon-btn { color: #fff; }
+.docv-title { flex: 1; min-width: 0; display: grid; }
+.docv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.docv-kind { font-size: 12px; opacity: 0.7; }
+.docv-zoom { display: flex; gap: 4px; }
+.docv-zoom button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.25); background: none; color: #fff; font: 700 20px/1 var(--font-body, system-ui, sans-serif); }
+.docv-zoom button:disabled { opacity: 0.3; }
+.docv-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.docv-scroll { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+
+.docv-msg { margin: auto; padding: 24px; max-width: 340px; display: grid; justify-items: center; gap: 14px; text-align: center; line-height: 1.45; }
+.docv-msg p { margin: 0; }
+.docv-save { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 12px; border: 0; background: #fff; color: #1a1a1d; font: 700 15px var(--font-body, system-ui, sans-serif); }
+.docv-save svg { width: 18px; height: 18px; }
+.docv-input { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.35); background: #111; color: #fff; font: 16px var(--font-body, system-ui, sans-serif); }
+.docv-input.small { width: 64px; padding: 4px 8px; text-align: center; }
+.docv-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; animation: docv-turn 0.8s linear infinite; }
+@keyframes docv-turn { to { transform: rotate(360deg); } }
+.docv-empty { padding: 24px; text-align: center; opacity: 0.7; }
+
+/* PDF pages */
+.docv-pdf { padding: 8px 0 72px; }
+.docv-page { position: relative; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
+.docv-page canvas { display: block; width: 100%; height: 100%; }
+.docv-page-fail { position: absolute; inset: 0; display: grid; place-items: center; color: #555; font-size: 13px; }
+.docv-pager { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; padding: 6px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.78); font: 600 14px var(--font-body, system-ui, sans-serif); }
+.docv-pager button { border: 0; background: none; color: #fff; font: inherit; padding: 4px 2px; }
+.docv-pager form { display: flex; align-items: center; gap: 4px; }
+
+/* Word */
+.docv-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+
+/* Excel */
+.docv-sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #fff; color: #1b1b1b; }
+.docv-tabs { flex: none; display: flex; gap: 2px; overflow-x: auto; padding: 6px 8px 0; background: #e9e9ec; border-bottom: 1px solid #c8c8cc; }
+.docv-tabs button { flex: none; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px 14px; border: 0; border-radius: 8px 8px 0 0; background: none; color: #333; font: 600 13px var(--font-body, system-ui, sans-serif); }
+.docv-tabs button.on { background: #fff; color: #000; box-shadow: 0 -1px 0 #c8c8cc inset; }
+.docv-sheet .docv-scroll { background: #fff; color: #1b1b1b; }
+.docv-table { border-collapse: separate; border-spacing: 0; font-size: inherit; }
+.docv-table th, .docv-table td { padding: 5px 9px; border-right: 1px solid #dcdce0; border-bottom: 1px solid #dcdce0; text-align: left; white-space: nowrap; max-width: 15em; overflow: hidden; text-overflow: ellipsis; }
+.docv-table thead th { position: sticky; top: 0; z-index: 2; background: #f0f0f3; font-weight: 600; text-align: center; color: #555; }
+.docv-table .rownum { position: sticky; left: 0; z-index: 1; background: #f0f0f3; color: #555; font-weight: 500; text-align: right; min-width: 2.4em; }
+.docv-table thead .corner { left: 0; z-index: 3; }
+.docv-more { display: block; margin: 14px auto; padding: 10px 18px; border-radius: 10px; border: 1px solid #bbb; background: #f6f6f8; color: #222; font: 600 14px var(--font-body, system-ui, sans-serif); }
+.docv-note { margin: 10px 14px 24px; font-size: 13px; opacity: 0.75; }
+.docv-note.top { margin: 10px 4px 2px; color: #fff; }
+
+/* PowerPoint */
+.docv-slides { padding: 8px 12px 40px; display: grid; align-content: start; gap: 12px; }
+.docv-slide { position: relative; padding: 22px 18px 18px; border-radius: 10px; background: #fff; color: #1b1b1b; line-height: 1.45; overflow-wrap: anywhere; }
+.docv-slide-n { position: absolute; top: 6px; right: 10px; font-size: 11px; color: #888; }
+.docv-slide h2 { margin: 0 0 10px; font: 700 1.35em/1.25 var(--font-heading, system-ui, sans-serif); }
+.docv-slide p { margin: 0 0 6px; white-space: pre-line; }
+.docv-slide p.sub { color: #555; font-size: 1.05em; }
+.docv-slide p.bul { position: relative; padding-left: 16px; }
+.docv-slide p.bul::before { content: '•'; position: absolute; left: 2px; }
+.docv-slide img { display: block; max-width: 100%; height: auto; margin: 8px auto; border-radius: 6px; }
+.docv-slide-table { overflow-x: auto; margin: 8px 0; }
+.docv-slide-table table { border-collapse: collapse; font-size: 0.9em; }
+.docv-slide-table td { border: 1px solid #ccc; padding: 4px 8px; vertical-align: top; }
+
+/* Text */
+.docv-text { margin: 0; padding: 14px 14px 40px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.5; background: #fff; color: #1b1b1b; min-height: 100%; box-sizing: border-box; }
+
+/* ---- reading aloud ---- */
+.docv-top .icon-btn.lit { background: rgba(255, 255, 255, 0.18); border-radius: 10px; }
+.docv-pdf.listening { padding-bottom: 190px; }
+.docv-para { position: absolute; padding: 0; border: 0; border-radius: 4px; background: transparent; outline: 1px dashed rgba(44, 1, 7, 0.28); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.docv-para:active { background: rgba(255, 190, 0, 0.18); }
+.docv-para.on { background: rgba(255, 196, 0, 0.3); outline: 2px solid rgba(235, 150, 0, 0.9); }
+.docv-listen { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 5; padding: 10px 10px 12px; border-radius: 18px; background: rgba(20, 20, 24, 0.96); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); display: grid; gap: 8px; }
+.docv-listen-line { margin: 0; font-size: 13px; line-height: 1.35; text-align: center; opacity: 0.85; }
+.docv-listen-line.warn { color: #ffb4a8; opacity: 1; }
+.docv-listen-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.docv-round { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; }
+.docv-round svg { width: 22px; height: 22px; }
+.docv-round.big { width: 58px; height: 58px; background: #fff; color: #1a1a1d; }
+.docv-round.big svg { width: 28px; height: 28px; }
+.docv-round:disabled { opacity: 0.35; }
+.docv-chip { min-width: 52px; height: 36px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.3); background: none; color: #fff; font: 700 13px var(--font-body, system-ui, sans-serif); }
+.docv-sheet-wrap { position: absolute; inset: 0; z-index: 8; display: flex; align-items: flex-end; background: rgba(0, 0, 0, 0.55); }
+.docv-sheet-wrap .docv-sheet { width: 100%; max-height: 78%; overflow: auto; padding: 14px 14px max(16px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: #1a1a1d; color: #fff; display: block; }
+.docv-sheet-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.docv-voices { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.docv-voices button { width: 100%; text-align: left; padding: 12px 12px; border-radius: 10px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.06); color: #fff; font: 15px var(--font-body, system-ui, sans-serif); }
+.docv-voices button.on { border-color: #fff; background: rgba(255, 255, 255, 0.16); font-weight: 700; }
+.docv-sheet-wrap .docv-more { background: rgba(255, 255, 255, 0.08); color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.docv-sheet-wrap .docv-note { color: #fff; }

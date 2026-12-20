@@ -24,6 +24,8 @@
     <script>
       (function () {
         var done = false;
+        var lastErr = '';
+        function note(m) { if (m && !lastErr) lastErr = String(m).slice(0, 220); }
         function page(extra) {
           return (
             '<div style="min-height:100vh;box-sizing:border-box;padding:28px 22px;background:#2C0107;color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;text-align:center">' +
@@ -33,8 +35,10 @@
             '<li>Tap Reload below.</li>' +
             '<li>If you opened this link inside another app (WhatsApp, Facebook, Instagram, Telegram), open it in <b>Safari</b> instead: tap the compass or the three dots, then &ldquo;Open in Safari&rdquo;.</li>' +
             '<li>Update your phone: Settings &gt; General &gt; Software Update.</li>' +
-            '<li>Still stuck? Send us your iPhone model and this line: <br><small style="word-break:break-all">' + (navigator.userAgent || '') + '</small></li>' +
-            '</ol><p><button onclick="location.reload()" style="font-size:17px;padding:12px 28px;border:0;border-radius:999px;background:#C42759;color:#fff">Reload</button></p></div>'
+            '<li>Still stuck? Tap <b>Clear and reload</b>. It removes the saved copy of the app on this phone (your chats stay safe on the server).</li>' +
+            '<li>Send us a screenshot of this page.<br><small style="word-break:break-all">' + (lastErr ? lastErr + '<br>' : '') + (navigator.userAgent || '') + '</small></li>' +
+            '</ol><p><button onclick="location.reload()" style="font-size:17px;padding:12px 28px;border:0;border-radius:999px;background:#C42759;color:#fff;margin:4px">Reload</button> ' +
+            '<button onclick="window.__kinClear()" style="font-size:17px;padding:12px 28px;border:2px solid #C42759;border-radius:999px;background:transparent;color:#fff;margin:4px">Clear and reload</button></p></div>'
           );
         }
         function show(extra) {
@@ -45,10 +49,24 @@
           document.body.innerHTML = page(extra);
         }
         window.__kinShow = show;
-        window.addEventListener('error', function () {
-          setTimeout(function () { show('Something stopped the app from starting.'); }, 4000);
-        });
-        setTimeout(function () { show('The app is taking too long to start. Your connection may be slow or blocked.'); }, 45000);
+        window.__kinNote = note;
+        // Drop the saved copy of the app (service worker and cache), then load it fresh.
+        window.__kinClear = function () {
+          var finish = function () { location.reload(); };
+          var tasks = [];
+          try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) tasks.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+          try { if (window.caches && caches.keys) tasks.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+          Promise.all(tasks).then(finish, finish);
+          setTimeout(finish, 3000);
+        };
+        // Capture phase also catches a script file that failed to load, which a plain window listener misses.
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          note(t && t.src ? 'Could not load ' + t.src : e && e.message);
+          setTimeout(function () { show('Something stopped the app from starting.'); }, 3000);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) { note(e && e.reason && (e.reason.message || e.reason)); });
+        setTimeout(function () { show('The app is taking too long to start. Your connection may be slow or blocked.'); }, 12000);
       })();
     </script>
     <script nomodule>

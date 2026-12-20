@@ -104,3 +104,26 @@ export const listMediaIds = () =>
 
 export const deleteMediaRecord = (id: string) =>
   run<unknown>(['media'], 'readwrite', (tx) => tx.objectStore('media').delete(id)).then(() => undefined)
+
+export type MediaMeta = Omit<MediaRecord, 'blob'>
+
+/** Names, types and sizes of everything saved, without reading the files themselves. */
+export const listMediaMeta = (): Promise<MediaMeta[]> =>
+  open().then(
+    (db) =>
+      new Promise<MediaMeta[]>((resolve, reject) => {
+        const out: MediaMeta[] = []
+        const tx = db.transaction(['media'], 'readonly')
+        const req = tx.objectStore('media').openCursor()
+        req.onsuccess = () => {
+          const c = req.result
+          if (!c) return
+          const { id, name, type, size, added_at } = c.value as MediaRecord
+          out.push({ id, name, type, size, added_at })
+          c.continue()
+        }
+        tx.oncomplete = () => resolve(out)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      }),
+  )

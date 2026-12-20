@@ -24,7 +24,7 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
-      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js', '**/amrWorker-*.js', '**/AgoraRTC_N-*.js', '**/agora-rtm-*.js'] },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], globIgnores: ['**/amrnb-*.js', '**/amrWorker-*.js', '**/AgoraRTC_N-*.js', '**/agora-rtm-*.js', '**/pdf-*.js', '**/pdf.worker-*.js', '**/xlsx-*.js', '**/mammoth*.js', '**/jszip*.js'] },
       includeAssets: ['logo-mark.png', 'logo-word.png'],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       manifest: {

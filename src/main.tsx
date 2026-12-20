@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './App.css'
 import App from './App.tsx'
+import { ErrorBoundary } from './app/ErrorBoundary'
 import { WAITLIST_URL, isWaitlistPath } from './waitlist'
 import { applyTheme, getTheme } from './theme'
 import { initNative, isNative } from './native'
@@ -29,6 +30,6 @@ if (!waitlistPage) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {waitlistPage ? null : <App />}
+    <ErrorBoundary>{waitlistPage ? null : <App />}</ErrorBoundary>
   </StrictMode>,
 )

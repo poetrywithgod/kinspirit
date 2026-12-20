@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ApiError, type Message } from '../api'
+import { docKind } from '../docs'
 import { extLabel } from '../media'
 import { downloadToDevice, getMediaBlob, saveReceivedMedia, useMediaIds } from '../mediaStore'
 import { fmtDur, fmtSize } from '../time'
+import { DocViewer } from './DocViewer'
 import { DownloadIcon, PlayIcon } from './icons'
 
 /** The picture, video or file itself, loaded from this phone. */
@@ -42,9 +44,12 @@ export function MediaBubble({
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [broken, setBroken] = useState(false)
+  const [reading, setReading] = useState(false)
   const name = m.file_name ?? m.body
   const unavailable = !m.file_path && !have
   const type = m.file_type || 'application/octet-stream'
+  // Files the app can show itself (PDF, Word, Excel, PowerPoint, text) open in the reader instead of leaving the app.
+  const readable = docKind(name, type) !== null
   const ratio = m.media_w && m.media_h ? `${m.media_w} / ${m.media_h}` : '4 / 3'
 
   const get = async () => {
@@ -117,7 +122,7 @@ export function MediaBubble({
         type="button"
         className="file-main"
         disabled={busy || unavailable}
-        onClick={() => (have ? (viewable(type) && url ? window.open(url, '_blank', 'noopener') : void save()) : void get())}
+        onClick={() => (have ? (readable ? setReading(true) : viewable(type) && url ? window.open(url, '_blank', 'noopener') : void save()) : void get())}
       >
         <span className="file-badge" aria-hidden="true">
           {extLabel(name)}
@@ -127,7 +132,7 @@ export function MediaBubble({
           <span className="file-sub">
             {m.file_size ? fmtSize(m.file_size) : 'File'}
             {!have && (busy ? ' · Downloading…' : unavailable ? ' · No longer available' : ' · Tap to download')}
-            {have && ' · On your phone'}
+            {have && (readable ? ' · Tap to read' : ' · On your phone')}
           </span>
           {err && <span className="file-sub warn">{err}</span>}
         </span>
@@ -141,6 +146,7 @@ export function MediaBubble({
       >
         <DownloadIcon />
       </button>
+      {reading && <DocViewer name={name} type={type} fileKey={m.id} getBlob={() => getMediaBlob(m.id)} onSave={() => void save()} onClose={() => setReading(false)} />}
     </span>
   )
 }

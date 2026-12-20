@@ -1,7 +1,7 @@
 // Photos, videos and files kept on this device. Once saved they stay until the person deletes them.
 import { useSyncExternalStore } from 'react'
 import { audioSaved, deleteServerFile, downloadAudioFile, myId, type Message } from './api'
-import { getMediaRecord, listMediaIds, saveMediaRecord } from './localdb'
+import { deleteMediaRecord, getMediaRecord, listMediaIds, saveMediaRecord } from './localdb'
 
 let ids = new Set<string>()
 let started = false
@@ -90,4 +90,13 @@ export function downloadToDevice(blob: Blob, name: string) {
   a.click()
   a.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+/** Removes a saved file from this phone only. */
+export async function forgetMedia(id: string): Promise<void> {
+  await deleteMediaRecord(id)
+  const next = new Set(ids)
+  next.delete(id)
+  ids = next
+  emit()
 }
