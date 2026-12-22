@@ -37,6 +37,8 @@ import { usePresenceHeartbeat } from '../presence'
 import { refreshAddedMe, clearAddedMe, useAddedMeUnseen } from '../addedMe'
 import { clearConversations, refreshConversations, publishConversations, publishConversationsError, setConversationsRefresher, useUnreadTotal } from '../unread'
 import { ChatIcon, FileIcon, GearIcon, MeetingIcon, MusicIcon, PeopleIcon } from './icons'
+import { useBackClose } from '../backStack'
+import { useOwnPhoto } from './OwnPhoto'
 
 type Tab = 'chats' | 'meetings' | 'contacts' | 'audio' | 'files' | 'settings'
 const TABS: { id: Tab; label: string; Icon: () => React.JSX.Element }[] = [
@@ -45,7 +47,6 @@ const TABS: { id: Tab; label: string; Icon: () => React.JSX.Element }[] = [
   { id: 'contacts', label: 'Contacts', Icon: PeopleIcon },
   { id: 'audio', label: 'Audio', Icon: MusicIcon },
   { id: 'files', label: 'Files', Icon: FileIcon },
-  { id: 'settings', label: 'Settings', Icon: GearIcon },
 ]
 
 function Shell({
@@ -207,24 +208,16 @@ function Shell({
     })
     return () => registerChatOpener(null)
   }, [])
-  const [menu, setMenu] = useState(false)
   const [newGroup, setNewGroup] = useState(false)
   const [focusSearch, setFocusSearch] = useState(false)
-  const wrap = useRef<HTMLDivElement>(null)
+  const ownPhoto = useOwnPhoto(avatar, username, onAvatarChange)
 
-  useEffect(() => {
-    if (!menu) return
-    const onDown = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setMenu(false)
-    }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false)
-    document.addEventListener('pointerdown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [menu])
+  // The phone's Back button / swipe goes back one screen at a time (see backStack.ts): the open chat, the
+  // new-group page, the "send to" picker, then any tab other than Chats. Only from Chats does it start leaving the app.
+  useBackClose(!!chat, () => setChat(null))
+  useBackClose(newGroup && !chat, () => setNewGroup(false))
+  useBackClose(!!sharing && !chat, () => setSharing(null))
+  useBackClose(tab !== 'chats', () => setTab('chats'))
 
   const inviteView = invited && (
     <ProfileView
@@ -294,38 +287,25 @@ function Shell({
           <span className="brand-mark" />
           <span className="brand-word" />
         </div>
-        <div className="top-right" ref={wrap}>
+        <div className="top-right">
           <button
             type="button"
-            className="top-avatar"
-            aria-label="Your profile"
-            aria-haspopup="menu"
-            aria-expanded={menu}
-            onClick={() => setMenu((o) => !o)}
+            className={`top-gear${tab === 'settings' ? ' on' : ''}`}
+            aria-label="Settings"
+            aria-pressed={tab === 'settings'}
+            onClick={() => {
+              setFocusSearch(false)
+              setTab((t) => (t === 'settings' ? 'chats' : 'settings'))
+            }}
           >
+            <GearIcon />
+          </button>
+          <button type="button" className="top-avatar" aria-label="View your profile photo" onClick={ownPhoto.view}>
             {avatar ? <img src={avatar} alt="" /> : <span>{username.slice(0, 1).toUpperCase()}</span>}
           </button>
-          {menu && (
-            <div className="menu" role="menu">
-              <p className="menu-name">@{username}</p>
-              <button
-                type="button"
-                role="menuitem"
-                className="menu-item"
-                onClick={() => {
-                  setMenu(false)
-                  setTab('settings')
-                }}
-              >
-                Settings
-              </button>
-              <button type="button" role="menuitem" className="menu-item" onClick={onLogout}>
-                Log out
-              </button>
-            </div>
-          )}
         </div>
       </header>
+      {ownPhoto.node}
 
       <main className="shell-main">
         {tab === 'chats' && (

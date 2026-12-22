@@ -10,6 +10,7 @@ import { BackIcon } from './icons'
 import { Lightbox } from './Lightbox'
 import { ReportSheet } from './ReportSheet'
 import { blockPerson, unblockPerson, useBlocks } from '../blocks'
+import { useBackClose } from '../backStack'
 
 /** Someone's profile: their display photo (tap to see it full size), username and when they joined. */
 export function ProfileView({
@@ -21,6 +22,7 @@ export function ProfileView({
   onClose: () => void
   onMessage?: (p: Person) => void | Promise<void>
 }) {
+  useBackClose(true, onClose)
   const [since, setSince] = useState<string | null>(null)
   const [bio, setBio] = useState<string | null>(null)
   const [photo, setPhoto] = useState(false)

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, MAX_AUDIO_BYTES, MAX_MEDIA_BYTES, audioPath, deleteMessage, editMessage, fetchMessages, fetchFrom, groupRules, type GroupRules, setTypingRpc, whoTyping, markRead, myId, sendAudio, sendMedia, sendMessage, sendVoice, groupMembers, type Message, type Person } from '../api'
 import { AudioLibrary } from './AudioLibrary'
 import { isAndroid } from '../native'
 import { AUDIO_ACCEPT, DOCUMENT_ACCEPT, isAudioFile, claimPick, isImage, readable, isVideo, prepareImage, probeVideo, typeOf, type Prepared } from '../media'
 import { keepOwnMedia } from '../mediaStore'
 import { Lightbox } from './Lightbox'
+import { LinkPreview } from './LinkPreview'
+import { firstLink, splitLinks } from '../links'
+import { useBackClose } from '../backStack'
 import { MediaBubble } from './MediaBubble'
 import { ProfileView } from './ProfileView'
 import { ReportSheet } from './ReportSheet'
@@ -339,6 +342,17 @@ export function ChatView({
       )
     })
   }
+  /** Message text with web addresses made tappable (and @names highlighted in groups). */
+  const renderBody = (body: string) =>
+    splitLinks(body).map((p, i) =>
+      'href' in p ? (
+        <a key={i} className="msg-link" href={p.href} target="_blank" rel="noopener noreferrer">
+          {p.text}
+        </a>
+      ) : (
+        <Fragment key={i}>{withMentions(p.text)}</Fragment>
+      ),
+    )
   const readOnly = isGroup && !!rules?.only_admins_send && rules.my_role !== 'admin'
 
   // Typing indicator: ask who is typing every 3 s while this chat is open (off in data saver mode).
@@ -820,6 +834,7 @@ export function ChatView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recSecs])
 
+  useBackClose(info, () => setInfo(false)) // Back leaves group info, not the chat
   const retry = (m: Message) => {
     setMessages((cur) => cur.map((x) => (x.id === m.id ? { ...x, status: 'sending' } : x)))
     push(m)
@@ -1055,7 +1070,13 @@ export function ChatView({
                       <span className="scripture-text">{sc.text}</span>
                     </span>
                   ) : (
-                    <span className="bubble-text">{withMentions(m.body)}</span>
+                    <>
+                      <span className="bubble-text">{renderBody(m.body)}</span>
+                      {(() => {
+                        const href = firstLink(m.body)
+                        return href ? <LinkPreview href={href} /> : null
+                      })()}
+                    </>
                   )
                 })()}
                   </>

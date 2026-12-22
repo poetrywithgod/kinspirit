@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CloseIcon, DownloadIcon } from './icons'
+import { useBackClose } from '../backStack'
 
 /** A picture shown full screen. Tap it to zoom in and out. Used for chat photos and profile photos. */
 export function Lightbox({
@@ -7,13 +8,17 @@ export function Lightbox({
   name,
   onClose,
   onSave,
+  action,
 }: {
   src: string
   name: string
   onClose: () => void
   onSave?: () => void
+  /** an extra text button in the top bar, for example "Change photo" on your own picture */
+  action?: { label: string; onClick: () => void }
 }) {
   const [zoom, setZoom] = useState(false)
+  useBackClose(true, onClose)
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', key)
@@ -26,6 +31,11 @@ export function Lightbox({
           <CloseIcon />
         </button>
         <span className="lightbox-name">{name}</span>
+        {action && (
+          <button type="button" className="lightbox-action" onClick={action.onClick}>
+            {action.label}
+          </button>
+        )}
         {onSave && (
           <button type="button" className="icon-btn" aria-label="Save to your phone" onClick={onSave}>
             <DownloadIcon />

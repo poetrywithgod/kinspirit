@@ -8,6 +8,7 @@ import type { Pos } from '../reader'
 import { pageScale } from '../pdfScale'
 import { CloseIcon, DownloadIcon, SpeakerIcon } from './icons'
 import { useListen } from '../useListen'
+import { useBackClose } from '../backStack'
 import { ListenBar } from './Listen'
 import '../docviewer.css'
 
@@ -30,22 +31,10 @@ function useLoad<T>(run: () => Promise<T>, key: unknown): Load<T> {
   return s
 }
 
-/** The phone's Back button closes the reader instead of leaving the chat. */
-function useBackClose(onClose: () => void) {
-  useEffect(() => {
-    history.pushState({ docv: 1 }, '')
-    const pop = () => onClose()
-    window.addEventListener('popstate', pop)
-    return () => {
-      window.removeEventListener('popstate', pop)
-      if ((history.state as { docv?: number } | null)?.docv) history.back()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  return useCallback(() => {
-    if ((history.state as { docv?: number } | null)?.docv) history.back()
-    else onClose()
-  }, [onClose])
+/** The phone's Back button closes the reader instead of leaving the chat (shared back stack, see backStack.ts). */
+function useDocBack(onClose: () => void) {
+  useBackClose(true, onClose)
+  return onClose
 }
 
 function Problem({ text, onSave }: { text: string; onSave: () => void }) {
@@ -494,7 +483,7 @@ export function DocViewer({
   const kind: DocKind | null = docKind(name, type)
   const [zoomI, setZoomI] = useState(1)
   const [listenOn, setListenOn] = useState(false)
-  const close = useBackClose(onClose)
+  const close = useDocBack(onClose)
   const blob = useLoad(async () => {
     const b = await getBlob()
     if (!b) throw new Error('missing')
