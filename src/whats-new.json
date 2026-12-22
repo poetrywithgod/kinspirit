@@ -1,12 +1,13 @@
 {
-  "id": "100",
+  "id": "102",
   "title": "What's new in Kinspirit",
   "items": [
+    "Settings now sits at the top, next to your photo, and opens in short folded sections so nothing feels scattered.",
+    "A roomier bottom bar with a pink highlight on the tab you are on.",
+    "The phone's Back button and swipe now go back one screen. On the chats screen, press back twice to leave the app.",
+    "Tap any photo to see it full screen. You change your own photo from a separate Change photo button.",
+    "Links in messages are tappable, and a pasted link shows a preview card with its picture and title.",
     "Listen to PDFs: open a PDF, tap the speaker button, then tap the paragraph you want and Kinspirit reads on from there. It keeps reading with the screen off. Pick a voice and a speed.",
-    "A new Files tab keeps the PDFs, Word, Excel and PowerPoint files you save from chats, so you can search and open them any time.",
-    "Hosts of a group call or meeting can now choose Leave call or End call for everyone, so nobody left behind keeps the call running.",
-    "Calls now run on a new calling service. Voice and video work as before, and your data use stays low.",
-    "QR codes: your profile link, group invite links, meeting links and call links can now be shown as a QR code with your photo (or the Kinspirit logo) in the middle. Friends just scan it with their phone camera.",
-    "In calls, the Speaker button now lets you pick where the sound plays: loudspeaker, phone earpiece, wired headset or Bluetooth."
+    "A new Files tab keeps the PDFs, Word, Excel and PowerPoint files you save from chats, so you can search and open them any time."
   ]
 }
