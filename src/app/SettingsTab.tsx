@@ -19,8 +19,8 @@ import { profileLink, shareProfile } from '../invite'
 import { setDataSaver, useDataSaver } from '../dataSaver'
 import { LABEL, recSupport, setRecFormat, useRecFormat, type RecFormat } from '../recfmt'
 import { refreshBlocks, unblockPerson, useBlocks } from '../blocks'
-import { isAndroid } from '../native'
-import { CHECK_UPDATE_EVENT } from '../appUpdate'
+import { isAndroid, isNative } from '../native'
+import { CHECK_UPDATE_EVENT, LATEST_APK_URL } from '../appUpdate'
 import { QrSheet } from './QrSheet'
 import { useOwnPhoto } from './OwnPhoto'
 import { ChevronDownIcon } from './icons'
@@ -376,6 +376,21 @@ export function SettingsTab({
           </div>
         </div>
       </Acc>
+
+      {!isNative() && (
+        <div className="settings-card app-card">
+          <h2 className="section-title flush">Kinspirit Android app</h2>
+          <p className="muted small">Calls and notifications work better in the app. Come back here any time to get the newest version.</p>
+          <a className="btn" href={LATEST_APK_URL} download>
+            Download the Android app
+          </a>
+          <p className="muted small">
+            {/Android/i.test(navigator.userAgent)
+              ? 'When it has downloaded, open the file to install. If Android asks, allow installs from this source.'
+              : 'The app is for Android phones. Open Kinspirit on your Android phone to install it.'}
+          </p>
+        </div>
+      )}
 
       <div className="settings-card">
         <button

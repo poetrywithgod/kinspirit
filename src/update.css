@@ -16,3 +16,7 @@
 .apk-invite span { flex: 1; }
 .apk-invite a { border-radius: 999px; padding: 8px 16px; background: #fff; color: var(--wine, #550416); font: 700 14px var(--font-body); text-decoration: none; }
 .apk-invite button.later { border: 0; background: transparent; color: inherit; padding: 4px 8px; font-size: 20px; line-height: 1; }
+
+/* Settings (website only): always-available download of the newest Android app */
+.app-card { display: grid; gap: 10px; }
+.app-card a.btn { display: block; text-align: center; text-decoration: none; }
