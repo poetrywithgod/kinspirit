@@ -21,6 +21,7 @@ import { LABEL, recSupport, setRecFormat, useRecFormat, type RecFormat } from '.
 import { refreshBlocks, unblockPerson, useBlocks } from '../blocks'
 import { isAndroid, isNative } from '../native'
 import { CHECK_UPDATE_EVENT, LATEST_APK_URL } from '../appUpdate'
+import { refreshToLatest } from '../updateNotice'
 import { QrSheet } from './QrSheet'
 import { useOwnPhoto } from './OwnPhoto'
 import { ChevronDownIcon } from './icons'
@@ -377,6 +378,15 @@ export function SettingsTab({
         </div>
       </Acc>
 
+      {!isNative() && (
+        <div className="settings-card app-card">
+          <h2 className="section-title flush">Kinspirit website</h2>
+          <p className="muted small">Not seeing the newest screens? Tap below to get the latest version of Kinspirit. Your chats stay safe.</p>
+          <button type="button" className="btn btn-quiet" onClick={() => void refreshToLatest()}>
+            Get the latest version
+          </button>
+        </div>
+      )}
       {!isNative() && (
         <div className="settings-card app-card">
           <h2 className="section-title flush">Kinspirit Android app</h2>

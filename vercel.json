@@ -7,6 +7,10 @@
   ],
   "headers": [
     {
+      "source": "/(sw.js|registerSW.js|version.json|manifest.webmanifest|index.html)",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+    },
+    {
       "source": "/.well-known/assetlinks.json",
       "headers": [
         {
