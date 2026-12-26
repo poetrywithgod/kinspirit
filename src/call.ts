@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
 import { decodeVerseMsg, encodeVerseText, type Shown } from './bible/verses'
-import { ApiError, type CallPass, answerCall, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc } from './api'
+import { ApiError, type CallPass, answerCall, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster } from './api'
 import { CallRoom, isDenied, warmCall } from './callRoom'
 import type { Wire } from './callWire'
 import { addLocalAudio } from './library'
@@ -132,6 +132,42 @@ function loadAvatars(ids: string[]) {
     .catch(() => need.forEach((i) => avatarAsked.delete(i))) // try again at the next refresh
 }
 
+// People whose account is not known yet (Signaling slow or off): ask the server who can be in this call.
+let rosterAt = 0
+function loadRoster() {
+  const cid = st.cid
+  if (!cid || Date.now() - rosterAt < 6000) return
+  rosterAt = Date.now()
+  void callRoster(cid)
+    .then((rows) => {
+      if (!room || st.cid !== cid) return
+      for (const p of rows) {
+        nameCache.set(p.user_id, p.username)
+        avatarCache.set(p.user_id, p.avatar_url)
+      }
+      room.learn?.(rows.map((p) => p.user_id))
+      refresh()
+    })
+    .catch(() => undefined) // not set up yet, or offline: try again later
+}
+
+// Tell the server I am still in the call, so others are told about it and the chat can show who joined.
+let beatTimer = 0
+let beatCid = ''
+function startBeat(cid: string) {
+  window.clearInterval(beatTimer)
+  beatCid = cid
+  const beat = () => void callBeat(cid).catch(() => undefined)
+  beat()
+  beatTimer = window.setInterval(beat, 25000)
+}
+function stopBeat() {
+  window.clearInterval(beatTimer)
+  const cid = beatCid
+  beatCid = ''
+  if (cid) void callLeave(cid).catch(() => undefined)
+}
+
 function refresh() {
   if (!room) return
   window.clearTimeout(refreshTimer)
@@ -141,7 +177,7 @@ function refresh() {
     const r = room
     const row = (id: string, o: Omit<Row, 'id' | 'name' | 'host' | 'avatar'>): Row => ({
       id,
-      name: id === r.me ? r.name : (nameOf(id) ?? 'Guest'),
+      name: id === r.me ? r.name : (nameOf(id) ?? 'Connecting…'),
       host: !id.startsWith('uid:') && r.hosts.has(id),
       avatar: avatarCache.get(id) ?? null,
       ...o,
@@ -156,6 +192,7 @@ function refresh() {
     if (people.length > 1) peerSeen = true
     loadAvatars(people.map((p) => p.id))
     loadNames(people.map((p) => p.id))
+    if (people.some((p) => !p.me && (p.id.startsWith('uid:') || !nameCache.has(p.id)))) loadRoster()
     // One-to-one: if the other person disappears (closed the app, lost signal, refreshed the page) wait a while
     // for them to come back before calling it over. Pressing End ends it at once (see watchEnded).
     if (st.direct && peerSeen && people.length === 1 && st.phase === 'live') {
@@ -196,6 +233,8 @@ function cleanup(reason = '') {
   stopWatch()
   peerSeen = false
   rejoining = false
+  rosterAt = 0
+  stopBeat()
   forgetCall()
   void wake?.release().catch(() => {})
   wake = null
@@ -445,7 +484,7 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
   set({ ...idle, phase: 'connecting', open: true, cid: chat.id, title: chat.name, direct: chat.kind !== 'group', meeting: !!chat.meeting, guest: !!opts.guest, callId: opts.callId ?? '' })
   try {
     // Get the pass first: if calls are not working, nobody is rung for nothing.
-    const pass = await openRoom(chat.id)
+    const pass = await retry(() => openRoom(chat.id), 2)
     if (opts.caller) {
       const c = await startCallRpc(chat.id)
       if (!c) throw new ApiError('call_failed', 'Could not start the call. Try again.')
@@ -469,6 +508,7 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
       set({ notice: 'The host has locked microphones.' })
     }
     rememberCall()
+    startBeat(chat.id)
     refresh()
     if (st.isCaller) watchCall()
     else if (st.direct && st.callId) watchEnded()
@@ -539,13 +579,21 @@ function watchCall() {
 /** Starts a call: rings the others. If a call is already running in this chat, joins it instead. */
 export async function startCall(chat: CallTarget) {
   if (st.phase !== 'idle') return void joinCall(chat)
+  // Is a call already running here? Then everyone goes into that one. Nobody is rung again.
+  const running = await callOngoing(chat.id).catch(() => null)
+  if (running?.count) {
+    await joinCall(chat, { callId: running.call_id ?? undefined })
+    if (getCall().phase === 'live') set({ notice: 'A call was already going on, so you joined it.' })
+    return
+  }
   let active = false
   try {
-    active = (await callStatus(chat.id)).active
+    active = (await callStatus(chat.id)).active // people on an older version of the app
   } catch (e) {
     return set({ error: e instanceof ApiError ? e.message : 'Could not start the call.' })
   }
   await joinCall(chat, active ? {} : { caller: true })
+  if (active) set({ notice: 'A call was already going on, so you joined it.' })
 }
 
 export function leaveCall() {

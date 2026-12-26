@@ -11,6 +11,28 @@ precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')))
 
+// The big pieces (call engine, document readers) are not downloaded at install, but once fetched they are kept,
+// so joining a call does not download them again. Their names change with every version; old copies are dropped.
+const ASSETS = 'kinspirit-assets'
+const stem = (path) => path.replace(/-[\w-]{8}(\.\w+)$/, '$1')
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/'),
+  async ({ request }) => {
+    const cache = await caches.open(ASSETS)
+    const hit = await cache.match(request)
+    if (hit) return hit
+    const res = await fetch(request)
+    const type = res.headers.get('content-type') || ''
+    // a missing file is answered with the app's page: never keep that as a script
+    if (res.status === 200 && !type.includes('text/html')) {
+      const path = new URL(request.url).pathname
+      for (const k of await cache.keys()) if (stem(new URL(k.url).pathname) === stem(path)) await cache.delete(k)
+      await cache.put(request, res.clone())
+    }
+    return res
+  },
+)
+
 // Files shared from other apps arrive as a form post. Park them in a cache and open the app.
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)

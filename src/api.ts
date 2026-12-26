@@ -188,6 +188,14 @@ export async function saveProfile(p: { username: string; phone: string; photo: s
   })
 }
 
+/** Corrects my phone number (for example when it was saved under the wrong country). */
+export async function changePhone(phone: string): Promise<void> {
+  const s = currentSession()
+  if (!s) throw new ApiError('no_session', 'Please log in again.')
+  await db.update('profiles', s.user.id, { phone })
+  await auth.updateMetadata({ phone })
+}
+
 /** Replaces my profile photo (a cropped picture from the cropper). Returns the new public address. */
 export async function updateAvatar(photo: string): Promise<string> {
   const s = currentSession()
@@ -628,6 +636,14 @@ export type CallPass = Pass
 export const callPass = (cid: string) => functions.invoke<CallPass>('agora-token', { action: 'join', cid })
 /** A second pass, for the separate connection that carries my screen share. */
 export const screenPass = (cid: string) => functions.invoke<ScreenPass>('agora-token', { action: 'screen', cid })
+// ---- who is in the call (step 105) ----
+export const callBeat = (cid: string) => db.rpc<number>('call_beat', { cid })
+export const callLeave = async (cid: string) => void (await db.rpc<unknown>('call_leave', { cid }))
+export const callOngoing = async (cid: string) => (await db.rpc<{ call_id: string | null; count: number }[] | null>('call_ongoing', { cid }))?.[0] ?? null
+export type RosterPerson = { user_id: string; username: string; avatar_url: string | null }
+export const callRoster = (cid: string) => db.rpc<RosterPerson[]>('call_roster', { cid })
+export type CallAttendee = RosterPerson & { joined_at: string; seconds: number }
+export const callSummary = (mid: string) => db.rpc<CallAttendee[]>('call_summary', { mid })
 export const callStatus = (cid: string) =>
   functions.invoke<{ active: boolean; count: number }>('agora-token', { action: 'status', cid })
 export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute' | 'end', identity?: string) =>

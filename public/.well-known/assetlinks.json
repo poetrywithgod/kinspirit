@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.kinspirit.app",
+      "sha256_cert_fingerprints": ["5A:B5:9B:AA:A6:F3:49:96:D7:4E:E0:79:DA:04:77:C7:21:A2:CD:12:E8:77:8A:85:A9:B6:90:E9:25:0D:E1:4E"]
+    }
+  }
+]

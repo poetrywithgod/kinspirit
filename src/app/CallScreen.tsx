@@ -108,13 +108,13 @@ export function CallLayer() {
   }
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkMsg, setLinkMsg] = useState('')
-  /** The call link: copy it, share it with the phone's share menu, or make a new one (the old one then stops working). */
-  const callLinkAction = async (what: 'copy' | 'share' | 'new' | 'qr') => {
+  /** The call link: copy it, share it with the phone's share menu, or show it as a QR code. It is always the same link. */
+  const callLinkAction = async (what: 'copy' | 'share' | 'qr') => {
     if (linkBusy) return
     setLinkBusy(true)
     setLinkMsg('')
     try {
-      const code = await callLinkMake(c.cid, what === 'new')
+      const code = await callLinkMake(c.cid)
       if (what === 'qr') {
         setCallQr(callLink(code))
         setLinkBusy(false)
@@ -126,9 +126,7 @@ export function CallLayer() {
           ? ''
           : r === 'failed'
             ? `Copy this link: ${callLink(code)}`
-            : what === 'new'
-              ? 'New link copied. The old one no longer works.'
-              : r === 'shared'
+            : r === 'shared'
                 ? 'Link shared.'
                 : 'Link copied. Paste it anywhere.',
       )
@@ -592,9 +590,6 @@ export function CallLayer() {
                   {linkMsg}
                 </p>
               )}
-              <button type="button" className="link-btn" disabled={linkBusy} onClick={() => void callLinkAction('new')}>
-                Make a new link (the old one stops working)
-              </button>
             </div>
             <input className="sheet-input" placeholder="Search your contacts" value={addFilter} onChange={(e) => setAddFilter(e.target.value)} />
             <ul className="add-list">

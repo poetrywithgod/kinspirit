@@ -6,9 +6,9 @@ const NAME = /^[a-z0-9_]{3,20}$/
 export const profileLink = (username: string) => `${siteOrigin()}/u/${username}`
 
 /** Called once at start: remembers who the link was for, so it survives signing up or logging in. */
-export function captureInvite(): void {
+export function captureInvite(path: string = location.pathname): void {
   try {
-    const m = location.pathname.match(/^\/u\/([A-Za-z0-9_]+)\/?$/)
+    const m = path.match(/^\/u\/([A-Za-z0-9_]+)\/?$/)
     const name = (m?.[1] ?? new URLSearchParams(location.search).get('u') ?? '').toLowerCase()
     if (NAME.test(name)) {
       localStorage.setItem(KEY, name)
@@ -61,9 +61,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const meetingLink = (id: string) => `${siteOrigin()}/m/${id}`
 
 /** Called once at start: remembers which meeting the link was for, so it survives signing up or logging in. */
-export function captureMeeting(): void {
+export function captureMeeting(path: string = location.pathname): void {
   try {
-    const m = location.pathname.match(/^\/m\/([0-9a-fA-F-]{36})\/?$/)
+    const m = path.match(/^\/m\/([0-9a-fA-F-]{36})\/?$/)
     if (m && UUID.test(m[1])) {
       localStorage.setItem(MKEY, m[1].toLowerCase())
       history.replaceState(null, '', '/')
@@ -119,9 +119,9 @@ export const groupCodeFrom = (pathname: string): string | null => {
 }
 
 /** Called once at start: remembers which group the link was for, so it survives signing up or logging in. */
-export function captureGroup(): void {
+export function captureGroup(path: string = location.pathname): void {
   try {
-    const code = groupCodeFrom(location.pathname)
+    const code = groupCodeFrom(path)
     if (code) {
       localStorage.setItem(GKEY, code)
       history.replaceState(null, '', '/')
@@ -181,9 +181,9 @@ export const callCodeFrom = (pathname: string): string | null => {
 }
 
 /** Called once at start: remembers which call the link was for, so it survives signing up or logging in. */
-export function captureCall(): void {
+export function captureCall(path: string = location.pathname): void {
   try {
-    const code = callCodeFrom(location.pathname)
+    const code = callCodeFrom(path)
     if (code) {
       localStorage.setItem(CKEY, code)
       history.replaceState(null, '', '/')

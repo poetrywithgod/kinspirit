@@ -19,6 +19,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Kinspirit links open in the app (verified with public/.well-known/assetlinks.json). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="kinspirit.vercel.app" />
+                <data android:pathPrefix="/c/" />
+                <data android:pathPrefix="/m/" />
+                <data android:pathPrefix="/g/" />
+                <data android:pathPrefix="/u/" />
+            </intent-filter>
+
             <!-- Shows Kinspirit in other apps' Share menu (WhatsApp, Files, Music, Gallery...) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

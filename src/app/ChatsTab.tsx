@@ -1,3 +1,4 @@
+import { plainText } from '../format'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, generalStatus, myId, pinChat, requestGeneral, type Conversation, type GeneralStatus } from '../api'
 import { refreshConversations, useConversationState } from '../unread'
@@ -181,7 +182,7 @@ export function ChatsTab({
                   <span className="row-bottom">
                     <span className="row-preview">
                       {c.last_sender === me ? 'You: ' : c.kind === 'group' && c.last_sender_name ? `@${c.last_sender_name}: ` : ''}
-                      {c.last_body}
+                      {plainText(c.last_body ?? '')}
                     </span>
                     {c.mentioned && c.unread > 0 && (
                       <span className="mention-pill" aria-label="You were mentioned">

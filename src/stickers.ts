@@ -1,5 +1,5 @@
 /** Quick reactions shown when you open a message's menu. */
-export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '🙌', '💯']
 
 /** A flag emoji from a two-letter country code (regional indicator letters). */
 export const flagOf = (code: string): string =>

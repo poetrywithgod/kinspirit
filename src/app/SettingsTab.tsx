@@ -6,6 +6,7 @@ import { myDiscoverable, setDiscoverable } from '../api'
 import { applyTheme, getTheme, type ThemePref } from '../theme'
 import { Avatar } from './Avatar'
 import { AccountCard } from './AccountCard'
+import { PhoneNumber } from './PhoneNumber'
 import { BioCard } from './BioCard'
 import { AdminCard } from './AdminCard'
 import { WorkspacesCard } from './WorkspacesCard'
@@ -155,6 +156,8 @@ export function SettingsTab({
 
       <Acc id="account" title="Account and security" open={openId} onToggle={toggle}>
         <AccountCard username={username} onUsernameChange={onUsernameChange} />
+
+        <PhoneNumber />
 
         <SecurityCard username={username} />
 

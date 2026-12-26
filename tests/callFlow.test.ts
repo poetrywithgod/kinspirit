@@ -96,6 +96,10 @@ async function load() {
     callRow: vi.fn(async () => null),
     callStatus: vi.fn(async () => ({ active: false, count: 0 })),
     endCall: vi.fn(async () => undefined),
+    callBeat: vi.fn(async () => 1),
+    callLeave: vi.fn(async () => undefined),
+    callOngoing: vi.fn(async () => null),
+    callRoster: vi.fn(async () => []),
     startCallRpc: vi.fn(async () => ({ id: 'm1', mine: true })),
   }))
   vi.doMock('../src/nativeCall', () => ({ callServiceOn: vi.fn(), callServiceOff: vi.fn(async () => undefined), callServiceRunning: () => false }))
@@ -148,10 +152,10 @@ describe('joining', () => {
     await flush()
     const people = c.getCall().people
     expect(people[0]).toMatchObject({ id: ME, name: 'me_user', me: true })
-    expect(people.map((p) => p.name).sort()).toEqual(['Guest', 'bob', 'hostess', 'me_user'])
+    expect(people.map((p) => p.name).sort()).toEqual(['Connecting…', 'bob', 'hostess', 'me_user'])
     expect(people.find((p) => p.id === HOST)).toMatchObject({ host: true, muted: true, video: true })
     expect(people.find((p) => p.id === BOB)).toMatchObject({ host: false, muted: false, speaking: true })
-    expect(people.find((p) => p.id === 'uid:8')).toMatchObject({ name: 'Guest', host: false })
+    expect(people.find((p) => p.id === 'uid:8')).toMatchObject({ name: 'Connecting…', host: false })
     c.leaveCall()
   })
   it('does not start the microphone for a member when microphones are locked', async () => {

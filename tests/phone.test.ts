@@ -16,9 +16,17 @@ describe('normalizePhone', () => {
     expect(normalizePhone(ng, '0203 123 4567')).toBeNull()
     expect(normalizePhone(ng, '')).toBeNull()
   })
-  it('accepts a number typed with another country code', () => {
-    expect(normalizePhone(ng, '+44 7700 900123')).toBe('+447700900123')
-    expect(normalizePhone(ng, '0044 7700 900123')).toBe('+447700900123')
+  it('refuses a number that belongs to another country', () => {
+    expect(normalizePhone(ng, '+44 7700 900123')).toBeNull()
+    expect(normalizePhone(ng, '0044 7700 900123')).toBeNull()
+    expect(normalizePhone(country('US'), '0803 123 4567')).toBeNull()
+    expect(normalizePhone(country('GB'), '0803 123 4567')).toBeNull()
+    expect(normalizePhone(country('GH'), '+2348031234567')).toBeNull()
+  })
+  it('accepts real numbers of other countries', () => {
+    expect(normalizePhone(country('GB'), '07700 900123')).toBe('+447700900123')
+    expect(normalizePhone(country('GH'), '024 123 4567')).toBe('+233241234567')
+    expect(normalizePhone(country('US'), '(415) 555-2671')).toBe('+14155552671')
   })
   it('never makes a number longer than 15 digits', () => {
     expect(normalizePhone(country('GB'), '1'.repeat(14))).toBeNull()

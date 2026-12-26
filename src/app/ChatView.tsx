@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, MAX_AUDIO_BYTES, MAX_MEDIA_BYTES, audioPath, deleteMessage, editMessage, fetchMessages, fetchFrom, groupRules, type GroupRules, setTypingRpc, whoTyping, markRead, myId, sendAudio, sendMedia, sendMessage, sendVoice, groupMembers, type Message, type Person } from '../api'
 import { AudioLibrary } from './AudioLibrary'
 import { isAndroid } from '../native'
@@ -6,7 +6,7 @@ import { AUDIO_ACCEPT, DOCUMENT_ACCEPT, isAudioFile, claimPick, isImage, readabl
 import { keepOwnMedia } from '../mediaStore'
 import { Lightbox } from './Lightbox'
 import { LinkPreview } from './LinkPreview'
-import { firstLink, splitLinks } from '../links'
+import { firstLink } from '../links'
 import { useBackClose } from '../backStack'
 import { MediaBubble } from './MediaBubble'
 import { ProfileView } from './ProfileView'
@@ -22,7 +22,11 @@ import { syncIncomingMedia } from '../mediaSync'
 import { currentTrack, play, toggle, usePlayer } from '../player'
 import { fmtSize } from '../time'
 import { MiniPlayer } from './MiniPlayer'
-import { callStatus, pinMessage, pinnedMessages } from '../api'
+import { MessageText } from './MessageText'
+import { ReactionsSheet } from './ReactionsSheet'
+import { CallDetails } from './CallDetails'
+import { applyFormat, plainText, type Mark } from '../format'
+import { callOngoing, callStatus, pinMessage, pinnedMessages } from '../api'
 import { previewOf } from '../forwardMedia'
 import { joinCall, showCall, startCall, useCall } from '../call'
 import { VoiceBubble } from './VoiceBubble'
@@ -104,7 +108,8 @@ function preview(m: Message | undefined): string {
   if (m.kind === 'image') return '📷 Photo'
   if (m.kind === 'video') return '🎥 Video'
   if (m.kind === 'file') return `📄 ${m.file_name ?? m.body}`
-  return m.body.length > 120 ? `${m.body.slice(0, 120)}…` : m.body
+  const text = plainText(m.body)
+  return text.length > 120 ? `${text.slice(0, 120)}…` : text
 }
 
 export function ChatView({
@@ -189,7 +194,9 @@ export function ChatView({
   usePolling(
     async () => {
       try {
-        setCallInfo(await callStatus(chat.id))
+        const running = await callOngoing(chat.id).catch(() => null)
+        // Nobody on the new version is in it: ask the call service too (people on an older app).
+        setCallInfo(running?.count ? { active: true, count: running.count } : await callStatus(chat.id))
       } catch {
         setCallInfo(null) // calls not set up, or offline: no banner
       }
@@ -198,6 +205,11 @@ export function ChatView({
     recentCall && !inThisCall,
   )
   const [rec, setRec] = useState<Recording | null>(null)
+  const [whoReacted, setWhoReacted] = useState('') // message id
+  const [reactorNames, setReactorNames] = useState<Map<string, string>>(new Map())
+  const [allEmoji, setAllEmoji] = useState(false)
+  const [callOpen, setCallOpen] = useState('') // message id of the call whose details are open
+  const [selected, setSelected] = useState(false) // some text in the box is selected: show the format buttons
   const [starting, setStarting] = useState(false) // the mic was pressed; the microphone is still waking up
   const cancelStart = useRef(false)
   const [recSecs, setRecSecs] = useState(0)
@@ -343,16 +355,18 @@ export function ChatView({
     })
   }
   /** Message text with web addresses made tappable (and @names highlighted in groups). */
-  const renderBody = (body: string) =>
-    splitLinks(body).map((p, i) =>
-      'href' in p ? (
-        <a key={i} className="msg-link" href={p.href} target="_blank" rel="noopener noreferrer">
-          {p.text}
-        </a>
-      ) : (
-        <Fragment key={i}>{withMentions(p.text)}</Fragment>
-      ),
-    )
+  const renderBody = (body: string) => <MessageText body={body} plain={withMentions} />
+  const format = (what: Mark | 'quote') => {
+    const el = box.current
+    if (!el) return
+    const r = applyFormat(el.value, el.selectionStart, el.selectionEnd, what)
+    if (r.text.length > 4000) return
+    setText(r.text)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(r.from, r.to)
+    })
+  }
   const readOnly = isGroup && !!rules?.only_admins_send && rules.my_role !== 'admin'
 
   // Typing indicator: ask who is typing every 3 s while this chat is open (off in data saver mode).
@@ -382,6 +396,11 @@ export function ChatView({
     }
   }
 
+  const showReactions = (mid: string) => {
+    setWhoReacted(mid)
+    const need = reactions.filter((r) => r.message_id === mid && r.user_id !== me && !names.has(r.user_id)).map((r) => r.user_id)
+    if (need.length) void usernamesFor(need).then((got) => setReactorNames((cur) => new Map([...cur, ...got]))).catch(() => undefined)
+  }
   const react = (m: Message, emoji: string) => {
     const mine = reactions.find((r) => r.message_id === m.id && r.user_id === me)
     const next = mine?.emoji === emoji ? null : emoji
@@ -968,9 +987,11 @@ export function ChatView({
             if (!note) return null
             const missed = note.startsWith('📞 Missed')
             return (
-              <p key={m.id} className={`sys-note${missed ? ' missed' : ''}`}>
-                {note}
-                {!mine && missed && inThisCall === false && (
+              <p key={m.id} className={`sys-note tappable${missed ? ' missed' : ''}`}>
+                <button type="button" className="link-btn call-note-btn" aria-label={`${note}. Call details`} onClick={() => setCallOpen(m.id)}>
+                  {note}
+                </button>
+                {inThisCall === false && !callInfo?.active && m.call_status !== 'ringing' && (!isGroup ? !iBlocked : true) && (
                   <>
                     {' · '}
                     <button type="button" className="link-btn" onClick={() => void startCall(chat)}>
@@ -1001,11 +1022,11 @@ export function ChatView({
                 onContextMenu={(e) => {
                   if (m.deleted_at || m.status) return
                   e.preventDefault()
-                  setMenu(m)
+                  { setAllEmoji(false); setMenu(m) }
                 }}
               >
                 {!m.deleted_at && !m.status && (
-                  <button type="button" className="bubble-more" aria-label="Message options" onClick={() => setMenu(m)}>
+                  <button type="button" className="bubble-more" aria-label="Message options" onClick={() => { setAllEmoji(false); setMenu(m) }}>
                     <ChevronDownIcon />
                   </button>
                 )}
@@ -1090,7 +1111,7 @@ export function ChatView({
                   return (
                     <span className="reactions">
                       {[...groups].map(([e, n]) => (
-                        <button key={e} type="button" className={`react-chip${mineE === e ? ' on' : ''}`} aria-label={`${e} ${n}`} onClick={() => react(m, e)}>
+                        <button key={e} type="button" className={`react-chip${mineE === e ? ' on' : ''}`} aria-label={`${e} ${n}`} onClick={() => showReactions(m.id)}>
                           {e}{n > 1 ? ` ${n}` : ''}
                         </button>
                       ))}
@@ -1264,16 +1285,54 @@ export function ChatView({
           }}
         />
       )}
+      {whoReacted && reactions.some((r) => r.message_id === whoReacted) && (
+        <ReactionsSheet
+          list={reactions.filter((r) => r.message_id === whoReacted)}
+          me={me}
+          who={(id) => `@${names.get(id) ?? reactorNames.get(id) ?? (!isGroup ? chat.name.replace(/^@/, '') : '…')}`}
+          onToggle={(e) => {
+            const m = messages.find((x) => x.id === whoReacted)
+            if (m) react(m, e)
+            setWhoReacted('')
+          }}
+          onClose={() => setWhoReacted('')}
+        />
+      )}
+      {callOpen && (() => {
+        const m = messages.find((x) => x.id === callOpen)
+        if (!m) return null
+        const mine = m.sender_id === me
+        return (
+          <CallDetails
+            m={m}
+            note={callNote(m, mine, mine ? 'You' : isGroup ? `@${names.get(m.sender_id) ?? '…'}` : chat.name)}
+            onCallBack={inThisCall || iBlocked ? undefined : () => void startCall(chat)}
+            onClose={() => setCallOpen('')}
+          />
+        )
+      })()}
       {menu && (
-        <div className="sheet-backdrop" role="presentation" onClick={() => setMenu(null)}>
+        <div className="sheet-backdrop" role="presentation" onClick={() => { setMenu(null); setAllEmoji(false) }}>
           <div className="sheet" role="menu" onClick={(e) => e.stopPropagation()}>
             {menu.kind !== 'call' && (
               <div className="quick-react" role="group" aria-label="React">
-                {QUICK_REACTIONS.map((e) => (
+                {(allEmoji ? [] : QUICK_REACTIONS).map((e) => (
                   <button key={e} type="button" aria-label={`React ${e}`} onClick={() => { react(menu, e); setMenu(null) }}>
                     {e}
                   </button>
                 ))}
+                <button type="button" aria-label={allEmoji ? 'Fewer emojis' : 'More emojis'} aria-expanded={allEmoji} onClick={() => setAllEmoji((v) => !v)}>
+                  {allEmoji ? '✕' : '➕'}
+                </button>
+                {allEmoji && (
+                  <div className="react-grid">
+                    {[...new Set(STICKER_GROUPS.flatMap((g) => (g.id === 'flags' ? [] : g.items)))].map((e) => (
+                      <button key={e} type="button" aria-label={`React ${e}`} onClick={() => { react(menu, e); setMenu(null); setAllEmoji(false) }}>
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <button
@@ -1465,6 +1524,30 @@ export function ChatView({
           Only admins can send messages in this group.
         </p>
       )}
+      {selected && !readOnly && (
+        <div className="format-bar" role="toolbar" aria-label="Format the selected text">
+          {(
+            [
+              ['b', 'Bold', <strong key="b">B</strong>],
+              ['i', 'Italic', <em key="i">I</em>],
+              ['u', 'Underline', <u key="u">U</u>],
+              ['s', 'Strike through', <s key="s">S</s>],
+              ['quote', 'Quote', <span key="q">❝</span>],
+            ] as const
+          ).map(([what, label, face]) => (
+            <button
+              key={what}
+              type="button"
+              aria-label={label}
+              title={label}
+              onPointerDown={(e) => e.preventDefault()} // keep the selection
+              onClick={() => format(what)}
+            >
+              {face}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         className="composer"
         style={readOnly ? { display: 'none' } : undefined}
@@ -1547,6 +1630,8 @@ export function ChatView({
             noteMention(e.target.value, e.target.selectionStart)
           }}
           onClick={(e) => noteMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+          onSelect={(e) => setSelected(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)}
+          onBlur={() => setSelected(false)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer: coarse)').matches) {
               e.preventDefault()

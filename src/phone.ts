@@ -116,34 +116,74 @@ export const COUNTRIES: Country[] = RAW.map(([iso, name, dial]) => ({ iso, name,
 export const flag = (iso: string) =>
   String.fromCodePoint(...[...iso.toUpperCase()].map((c) => 127397 + c.charCodeAt(0)))
 
-/** Nigeria unless the phone's language says it is somewhere else we know. */
+const ZONES: Record<string, string> = {
+  'Africa/Lagos': 'NG', 'Africa/Accra': 'GH', 'Africa/Nairobi': 'KE', 'Africa/Johannesburg': 'ZA', 'Africa/Douala': 'CM',
+  'Africa/Kampala': 'UG', 'Africa/Kigali': 'RW', 'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Asia/Dubai': 'AE',
+}
+
+/** Where the phone's clock says it is (many phones in Nigeria are set to "English (US)", so language comes second). */
 export function guessCountry(): Country {
-  const region = (typeof navigator !== 'undefined' ? navigator.language : '').split('-')[1]?.toUpperCase()
+  let zone = ''
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  } catch {
+    /* very old browser */
+  }
+  const region = ZONES[zone] ?? (typeof navigator !== 'undefined' ? navigator.language : '').split('-')[1]?.toUpperCase()
   return COUNTRIES.find((c) => c.iso === region) ?? COUNTRIES[0]
 }
 
+// What a mobile number looks like inside its own country (after the dialling code, without the leading 0).
+// Countries not listed here are only checked for length.
+const MOBILE: Record<string, RegExp> = {
+  NG: /^[789][01]\d{8}$/,
+  GH: /^[25]\d{8}$/,
+  KE: /^[17]\d{8}$/,
+  ZA: /^[6-8]\d{8}$/,
+  CM: /^6\d{8}$/,
+  UG: /^7\d{8}$/,
+  TZ: /^[67]\d{8}$/,
+  RW: /^7\d{8}$/,
+  GB: /^7\d{9}$/,
+  IE: /^8\d{8}$/,
+  US: /^[2-9]\d{2}[2-9]\d{6}$/,
+  CA: /^[2-9]\d{2}[2-9]\d{6}$/,
+  IN: /^[6-9]\d{9}$/,
+  AE: /^5\d{8}$/,
+}
+
+const looksNigerian = (digits: string) => /^0[789][01]\d{8}$/.test(digits)
+
 /**
- * Turns what the person typed into +<country><number>, or null when it cannot be a real mobile number.
+ * Turns what the person typed into +<country><number>, or null when it is not a mobile number of the chosen country.
  * Accepts the local form (0803 123 4567), the plain form, or the full international form (+234 803 123 4567).
  */
 export function normalizePhone(country: Country, input: string): string | null {
   let digits = input.replace(/[^\d+]/g, '')
+  if (digits.startsWith('00')) digits = `+${digits.slice(2)}`
   if (digits.startsWith('+')) {
-    digits = digits.slice(1)
-    if (digits.startsWith(country.dial)) digits = digits.slice(country.dial.length)
-    else {
-      // typed with another country's code: accept it as it is
-      return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : null
-    }
-  } else if (digits.startsWith('00')) {
-    return /^[1-9]\d{7,14}$/.test(digits.slice(2)) ? `+${digits.slice(2)}` : null
+    // another country's code does not belong under this flag
+    if (!digits.slice(1).startsWith(country.dial)) return null
+    digits = digits.slice(1 + country.dial.length)
   } else if (digits.startsWith(country.dial) && digits.length > country.dial.length + 7 && country.iso !== 'US' && country.iso !== 'CA') {
     digits = digits.slice(country.dial.length)
   }
+  if (country.iso !== 'NG' && looksNigerian(digits)) return null
+  if ((country.iso === 'US' || country.iso === 'CA') && digits.startsWith('0')) return null
   if (digits.startsWith('0')) digits = digits.slice(1) // local trunk zero
-  if (country.iso === 'NG') return /^[789][01]\d{8}$/.test(digits) ? `+234${digits}` : null
+  const rule = MOBILE[country.iso]
+  if (rule) return rule.test(digits) ? `+${country.dial}${digits}` : null
   if (!/^\d{6,13}$/.test(digits) || (country.dial + digits).length > 15) return null
   return `+${country.dial}${digits}`
+}
+
+/** Why a number was refused, in words. */
+export function phoneProblem(country: Country, input: string): string {
+  const d = input.replace(/[^\d+]/g, '').replace(/^00/, '+')
+  if (d.startsWith('+') && !d.slice(1).startsWith(country.dial))
+    return `That number starts with +${countryOfNumber(d).dial}. Choose that country, or type your ${country.name} number.`
+  if (country.iso !== 'NG' && looksNigerian(d)) return 'That looks like a Nigerian number. Choose Nigeria as the country.'
+  return `Enter a valid mobile number for ${country.name}.`
 }
 
 /** The country of a saved +number, found from its dialling code (longest match wins). */

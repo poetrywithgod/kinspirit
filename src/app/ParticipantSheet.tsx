@@ -25,6 +25,7 @@ export function ParticipantSheet({
   onClose: () => void
 }) {
   const me = p.me || p.id === myId()
+  const unknown = p.id.startsWith('uid:') // the server has not told us who this is yet
   const person: Person = { id: p.id, username: p.name, avatar_url: p.avatar }
   const [isFriend, setIsFriend] = useState<boolean | null>(null)
   const [since, setSince] = useState('')
@@ -38,6 +39,7 @@ export function ParticipantSheet({
 
   useEffect(() => {
     let dead = false
+    if (unknown) return
     if (!me)
       listContacts()
         .then((rows) => !dead && setIsFriend(rows.some((c) => c.id === p.id)))
@@ -52,7 +54,7 @@ export function ParticipantSheet({
     return () => {
       dead = true
     }
-  }, [p.id, me])
+  }, [p.id, me, unknown])
 
   const run = async (what: string, fn: () => Promise<void>, after?: () => void) => {
     if (busy) return
@@ -73,7 +75,7 @@ export function ParticipantSheet({
   }
 
   // Hosts are protected from other hosts here, the same way "Mute all" skips them.
-  const hostTools = iAmHost && !me && !direct && !p.host
+  const hostTools = iAmHost && !me && !unknown && !direct && !p.host
 
   return (
     <>
@@ -103,7 +105,8 @@ export function ParticipantSheet({
             {since && <p className="muted psheet-since">On Kinspirit since {since}</p>}
           </div>
 
-          {!me && (
+          {unknown && <p className="muted center">Still finding out who this is…</p>}
+          {!me && !unknown && (
             <>
               {isFriend === false && (
                 <button

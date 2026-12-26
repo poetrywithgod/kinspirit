@@ -47,14 +47,18 @@ export async function initNative() {
       const u = new URL(raw)
       const chat = u.searchParams.get('chat')
       if (chat) return void import('./nativePush').then((m) => m.openChatFromNotification(chat))
-      if (/^\/(u|m|g|c)\//.test(u.pathname)) location.href = u.pathname + u.search
+      if (/^\/(u|m|g|c)\//.test(u.pathname)) void import('./appLinks').then((m) => m.openLinkPath(u.pathname))
     } catch {
       /* not an address we know */
     }
   }
   await App.addListener('appUrlOpen', (e) => handleUrl(e.url))
   const launch = await App.getLaunchUrl().catch(() => undefined)
-  if (launch?.url) handleUrl(launch.url)
+  // Android keeps reporting the same launch address for as long as the app runs: act on it once only.
+  if (launch?.url && sessionStorage.getItem('kinspirit.launch') !== launch.url) {
+    sessionStorage.setItem('kinspirit.launch', launch.url)
+    handleUrl(launch.url)
+  }
   await StatusBar.setStyle({ style: Style.Dark }).catch(() => {})
   await StatusBar.setBackgroundColor({ color: '#2C0107' }).catch(() => {})
   // Back button: close the top-most screen first (see backStack.ts). On the home screen the first press shows

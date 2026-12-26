@@ -80,6 +80,9 @@ export type Peer = { uid: number; userId: string | null; hasAudio: boolean; hasV
 
 const SPEAKING = 0.04
 
+/** How long joining waits for Signaling before carrying on without it. */
+const SIGNAL_WAIT_MS = 2500
+
 /** True when the person (or the browser) said no to the microphone, camera or screen. */
 export function isDenied(e: unknown): boolean {
   const x = e as { code?: string; name?: string } | null
@@ -111,6 +114,7 @@ export class CallRoom {
   private timer = 0
   private closed = false
   private rtmOn = false
+  private retryTimer = 0
   private micBusy: Promise<unknown> = Promise.resolve()
 
   constructor(pass: Pass, hooks: Hooks, libs: Libs = defaultLibs) {
@@ -139,16 +143,43 @@ export class CallRoom {
     }
     await client.join(p.app, p.channel, p.token, p.uid)
     if (this.closed) return
-    await this.joinSignaling().catch(() => {
-      // Without Signaling the call still works; names and extras (away, verses, host commands) are off.
-      this.rtmOn = false
-    })
+    // On a weak network the call must not wait for Signaling (names and extras): give it a moment, then go on
+    // and let it finish behind the scenes.
+    let late = 0
+    await Promise.race([this.signalingWithRetry(), new Promise<void>((r) => (late = window.setTimeout(r, SIGNAL_WAIT_MS)))])
+    window.clearTimeout(late)
+    if (this.closed) return
     this.timer = window.setInterval(() => this.pollVolume(), 250)
+  }
+
+  private async signalingWithRetry(attempt = 0): Promise<void> {
+    try {
+      await this.joinSignaling()
+    } catch {
+      // Without Signaling the call still works; extras (away, verses, host commands) are off until a retry works.
+      this.rtmOn = false
+      const delay = [3000, 8000, 20000][attempt]
+      if (delay === undefined || this.closed) return
+      this.retryTimer = window.setTimeout(() => void this.signalingWithRetry(attempt + 1), delay)
+    }
+  }
+
+  /** Accounts learned another way (from the server), so people are named even when Signaling is slow or off. */
+  learn(ids: string[]) {
+    let added = false
+    for (const id of ids) {
+      const uid = rtcUidOf(id)
+      if (this.roster.get(uid) === id) continue
+      this.roster.set(uid, id)
+      added = true
+    }
+    if (added) this.hooks.onChange()
   }
 
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    window.clearTimeout(this.retryTimer)
     window.clearInterval(this.timer)
     try {
       this.rtc?.off('autoplay-failed', this.autoplayFailed)
@@ -258,8 +289,13 @@ export class CallRoom {
     const rtm = new RTM(p.app, p.me, { presenceTimeout: 30, logUpload: false })
     rtm.addEventListener('message', this.onRtmMessage)
     rtm.addEventListener('presence', this.onRtmPresence)
-    await rtm.login({ token: p.token })
-    await rtm.subscribe(p.channel, { withMessage: true, withPresence: true })
+    try {
+      await rtm.login({ token: this.pass.token })
+      await rtm.subscribe(p.channel, { withMessage: true, withPresence: true })
+    } catch (e) {
+      void rtm.logout().catch(() => undefined)
+      throw e
+    }
     if (this.closed) return void rtm.logout().catch(() => undefined)
     this.rtm = rtm
     this.rtmOn = true

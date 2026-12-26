@@ -2829,3 +2829,24 @@ select.sheet-input { appearance: auto; }
 .link-card-site { font: 600 11.5px var(--font-body); opacity: 0.7; text-transform: lowercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-card-title { font: 700 14.5px/1.3 var(--font-body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .link-card-desc { font: 400 13px/1.35 var(--font-body); opacity: 0.85; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+
+/* A link opened in the browser on Android (step 105) */
+.open-in-app { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem; padding: 2rem; text-align: center; }
+.open-in-app .btn { width: min(18rem, 100%); text-align: center; text-decoration: none; box-sizing: border-box; }
+
+/* Formatting, reactions and call details (step 105) */
+.msg-quote { display: block; border-left: 3px solid currentColor; padding: 0.1rem 0 0.1rem 0.6rem; margin: 0.2rem 0; opacity: 0.8; }
+.format-bar { display: flex; gap: 0.35rem; padding: 0.35rem 0.6rem; border-top: 1px solid var(--divider); }
+.format-bar button { min-width: 2.6rem; min-height: 2.2rem; border: 1px solid var(--divider); border-radius: 0.6rem; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.quick-react { flex-wrap: wrap; }
+.react-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(3rem, 1fr)); max-height: 34vh; overflow-y: auto; }
+.react-grid button { background: none; border: 0; font-size: 1.7rem; padding: 0.35rem; cursor: pointer; }
+.who-list { list-style: none; margin: 0.4rem 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.who-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.25rem; }
+.who-list li > :last-child { margin-left: auto; }
+.who-emoji { font-size: 1.4rem; }
+.who-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; }
+.sys-note.tappable { cursor: pointer; }
+.call-note-btn { color: inherit; text-decoration: none; font: inherit; }
+.quick-react .react-grid { flex-basis: 100%; }
+.react-grid button { font-size: 1.7rem; }

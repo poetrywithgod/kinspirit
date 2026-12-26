@@ -142,6 +142,8 @@ type Opts = {
   rawBody?: BodyInit
 }
 
+const REQUEST_TIMEOUT_MS = 25000
+
 async function request(path: string, o: Opts = {}): Promise<Response> {
   const headers: Record<string, string> = {
     apikey: SUPABASE_KEY,
@@ -149,14 +151,20 @@ async function request(path: string, o: Opts = {}): Promise<Response> {
     ...(o.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...o.headers,
   }
+  // A request stuck on a weak network must give up, or the screen waits for ever. Uploads are not limited.
+  const stop = o.rawBody || typeof AbortController === 'undefined' ? null : new AbortController()
+  const timer = stop ? setTimeout(() => stop.abort(), REQUEST_TIMEOUT_MS) : undefined
   try {
     return await fetch(`${SUPABASE_URL}${path}`, {
       method: o.method ?? (o.body !== undefined || o.rawBody ? 'POST' : 'GET'),
       headers,
       body: o.rawBody ?? (o.body !== undefined ? JSON.stringify(o.body) : undefined),
+      ...(stop ? { signal: stop.signal } : {}),
     })
   } catch {
     throw new ApiError('network', 'Cannot reach the server. Check your internet and try again.')
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -250,6 +258,13 @@ export const auth = {
     const s = session
     if (!s?.user.email) throw new ApiError('no_session', 'Please log in again.')
     await call('/auth/v1/token?grant_type=password', { body: { email: s.user.email, password: current } })
+  },
+
+  /** Changes details kept with the login (for example the phone number). */
+  async updateMetadata(data: Record<string, unknown>): Promise<void> {
+    const token = await accessToken()
+    const user = await call<SessionUser>('/auth/v1/user', { method: 'PUT', body: { data }, token })
+    if (session) save({ ...session, user: { ...session.user, user_metadata: user.user_metadata } })
   },
 
   /** Changes the password of the person who is logged in. Checks the current password first. */

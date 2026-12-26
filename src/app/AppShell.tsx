@@ -5,7 +5,10 @@ import { ApiError, listConversations, markDelivered, myId, profileByUsername, st
 import { clearInvite, clearPendingCall, clearPendingGroup, clearPendingMeeting, pendingCall, pendingGroup, pendingInvite, pendingMeeting } from '../invite'
 import { JoinGroupSheet } from './JoinGroupSheet'
 import { JoinCallSheet } from './JoinCallSheet'
-import { joinCall } from '../call'
+import { joinCall, showCall } from '../call'
+import { warmCall } from '../callRoom'
+import { dataSaver } from '../dataSaver'
+import { isNative } from '../native'
 import { ProfileView } from './ProfileView'
 import { registerChatOpener } from '../openChat'
 import { resyncPush } from '../push'
@@ -109,6 +112,7 @@ function Shell({
   }, [unreadTotal])
   // Someone sent me their profile link: show their profile so I can message them.
   const [invited, setInvited] = useState<Person | null>(null)
+  const [linkTick, setLinkTick] = useState(0) // a Kinspirit link was tapped while the app was open
   useEffect(() => {
     const u = pendingInvite()
     if (!u) return
@@ -116,7 +120,7 @@ function Shell({
     void profileByUsername(u)
       .then((p) => p && p.id !== myId() && setInvited(p))
       .catch(() => undefined)
-  }, [])
+  }, [linkTick])
   // Someone sent me a meeting link: open the Meetings tab on it.
   const [meetingLink, setMeetingLink] = useState<string | null>(() => pendingMeeting())
   useEffect(() => {
@@ -199,6 +203,31 @@ function Shell({
     }
     navigator.serviceWorker?.addEventListener('message', onMsg)
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg)
+  }, [])
+  // A link tapped (or handed to the Android app) while Kinspirit is open.
+  useEffect(() => {
+    const onLink = () => {
+      showCall(false)
+      setLinkTick((n) => n + 1)
+      const code = pendingCall()
+      if (code) setCallCode(code)
+      const group = pendingGroup()
+      if (group) setGroupCode(group)
+      const meeting = pendingMeeting()
+      if (meeting) {
+        setChat(null)
+        setTab('meetings')
+        setMeetingLink(meeting)
+      }
+    }
+    window.addEventListener('kin-link', onLink)
+    return () => window.removeEventListener('kin-link', onLink)
+  }, [])
+  // On the web, fetch the call engine quietly after start-up, so joining is quick later (not in Data saver).
+  useEffect(() => {
+    if (isNative() || dataSaver() || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return
+    const t = window.setTimeout(() => warmCall(), 6000)
+    return () => window.clearTimeout(t)
   }, [])
   // Profiles and member lists open chats through here.
   useEffect(() => {

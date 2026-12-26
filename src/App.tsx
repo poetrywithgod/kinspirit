@@ -12,7 +12,7 @@ import { PasswordField } from './PasswordField'
 import { LockScreen } from './app/LockScreen'
 import { LOCK_AFTER_MS, disableLock, lockEnabledFor } from './appLock'
 import { pendingCall, pendingGroup, pendingInvite, pendingMeeting } from './invite'
-import { COUNTRIES, flag, guessCountry, normalizePhone, type Country } from './phone'
+import { COUNTRIES, flag, guessCountry, normalizePhone, type Country, phoneProblem } from './phone'
 
 type Screen =
   | 'welcome'
@@ -178,9 +178,11 @@ function Signup({
           />
         </div>
         {touched && normalized === null ? (
-          <p className="error">Enter a valid mobile number for {country.name}.</p>
+          <p className="error">{phoneProblem(country, phone)}</p>
         ) : (
-          <p className="hint">Friends find you on Kinspirit by this number. Pick your country first.</p>
+          <p className="hint">
+            {normalized ? `Your number will be saved as ${normalized}` : 'Friends find you on Kinspirit by this number. Pick your country first.'}
+          </p>
         )}
 
         <PasswordField
