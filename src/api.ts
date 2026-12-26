@@ -316,7 +316,7 @@ export const markRead = async (cid: string) => void (await db.rpc<unknown>('mark
 const MESSAGE_COLUMNS =
   'id,conversation_id,sender_id,body,created_at,kind,file_path,file_name,file_size,duration,reply_to,edited_at,deleted_at,updated_at,file_type,media_w,media_h,call_status,call_ringing_at,call_answered_at,call_ended_at'
 
-/** First call: the latest 100 messages. With `after`: only messages newer than that time. */
+/** First call: the latest 200 messages. With `after`: only messages changed since that time (200 at a time). */
 export async function fetchMessages(cid: string, after?: string): Promise<Message[]> {
   if (after) {
     return db.select<Message>(
@@ -324,7 +324,15 @@ export async function fetchMessages(cid: string, after?: string): Promise<Messag
     )
   }
   const rows = await db.select<Message>(
-    `messages?conversation_id=eq.${cid}&order=created_at.desc&limit=100&select=${MESSAGE_COLUMNS}`,
+    `messages?conversation_id=eq.${cid}&order=created_at.desc&limit=200&select=${MESSAGE_COLUMNS}`,
+  )
+  return rows.reverse()
+}
+
+/** Older history: the `limit` messages just before a moment, oldest first. */
+export async function fetchBefore(cid: string, iso: string, limit = 100): Promise<Message[]> {
+  const rows = await db.select<Message>(
+    `messages?conversation_id=eq.${cid}&created_at=lt.${encodeURIComponent(iso)}&order=created_at.desc&limit=${limit}&select=${MESSAGE_COLUMNS}`,
   )
   return rows.reverse()
 }
@@ -620,6 +628,7 @@ export type IncomingCall = {
   caller_id: string
   caller_username: string
   caller_avatar: string | null
+  video?: boolean
   created_at: string
 }
 export const startCallRpc = async (cid: string) => (await db.rpc<{ id: string; mine: boolean }[]>('start_call', { cid }))[0]
@@ -644,6 +653,16 @@ export type RosterPerson = { user_id: string; username: string; avatar_url: stri
 export const callRoster = (cid: string) => db.rpc<RosterPerson[]>('call_roster', { cid })
 export type CallAttendee = RosterPerson & { joined_at: string; seconds: number }
 export const callSummary = (mid: string) => db.rpc<CallAttendee[]>('call_summary', { mid })
+export const callSetVideo = (mid: string) => db.rpc<unknown>('call_set_video', { mid })
+/** Was this call started as a video call? False if unknown (offline, or the database is not updated yet). */
+export async function callIsVideo(mid: string): Promise<boolean> {
+  try {
+    return !!(await db.select<{ call_video?: boolean }>(`messages?id=eq.${mid}&select=call_video`))?.[0]?.call_video
+  } catch {
+    return false
+  }
+}
+export const callPresent = (cid: string) => db.rpc<RosterPerson[]>('call_present', { cid })
 export const callStatus = (cid: string) =>
   functions.invoke<{ active: boolean; count: number }>('agora-token', { action: 'status', cid })
 export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute' | 'end', identity?: string) =>

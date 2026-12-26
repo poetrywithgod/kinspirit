@@ -1677,23 +1677,6 @@ a.btn {
   flex: none;
   color: var(--accent);
 }
-.call-strip {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 0;
-  background: var(--primary);
-  color: var(--on-primary);
-  font: 600 15px var(--font-heading);
-  padding: 9px 12px;
-  z-index: 5;
-}
-.call-strip svg {
-  width: 18px;
-  height: 18px;
-}
 .sys-note {
   align-self: center;
   margin: 6px 0;
@@ -1702,37 +1685,6 @@ a.btn {
   border-radius: var(--radius-pill);
   font-size: 13px;
   padding: 5px 14px;
-}
-.call-bar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 38px;
-  z-index: 70;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: #2e8f6b;
-  color: #fff;
-  font: 600 14px var(--font-heading);
-  padding: 0 16px;
-}
-.call-bar svg {
-  width: 18px;
-  height: 18px;
-}
-.call-bar-title {
-  flex: 1;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html.in-call .app.shell,
-html.in-call .chat {
-  top: 38px;
 }
 .toast {
   position: fixed;
@@ -1747,6 +1699,7 @@ html.in-call .chat {
   text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
+
 .call {
   position: fixed;
   inset: 0;
@@ -2456,7 +2409,6 @@ select.sheet-input { appearance: auto; }
 .call-head { flex: 1; }
 .call-count { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-pill); background: rgba(0, 0, 0, 0.32); border: 1px solid rgba(255, 255, 255, 0.12); color: #fff; font: 700 15px var(--font-body); }
 .call-count svg { width: 18px; height: 18px; }
-.call-bar-time { white-space: nowrap; }
 .dock-handle { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 32px; margin: -6px 0 6px; padding: 0; border: 0; background: none; color: inherit; font: 600 12px var(--font-body); opacity: 0.8; }
 .dock-handle svg { width: 20px; height: 20px; }
 .dock-chev { display: inline-grid; transition: transform 0.2s; }
@@ -2850,3 +2802,63 @@ select.sheet-input { appearance: auto; }
 .call-note-btn { color: inherit; text-decoration: none; font: inherit; }
 .quick-react .react-grid { flex-basis: 100%; }
 .react-grid button { font-size: 1.7rem; }
+
+/* ---- reactions in the message menu (beats the full-width ".sheet button" rows) ---- */
+.sheet-backdrop > .sheet { max-height: 88dvh; overflow-y: auto; }
+.sheet-backdrop > .sheet > * { flex-shrink: 0; }
+.sheet .quick-react { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; gap: 8px 4px; padding: 2px 4px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--divider); }
+.sheet .quick-react button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; font-size: 26px; line-height: 1; background: var(--field); }
+.sheet .quick-react button[aria-expanded] { font-size: 16px; color: var(--text-muted); }
+.sheet .quick-react button:active { transform: scale(1.15); }
+.sheet .quick-react .react-grid { grid-column: 1 / -1; justify-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); justify-items: center; gap: 4px; max-height: 36vh; overflow-y: auto; margin-top: 8px; }
+.sheet .quick-react .react-grid button { background: transparent; }
+
+/* ---- older messages ---- */
+.older-btn { align-self: center; margin: 4px auto 8px; padding: 6px 14px; border: 1px solid var(--divider); border-radius: 999px; background: var(--sheet); color: var(--text-muted); font: 600 13px var(--font-body); cursor: pointer; }
+
+/* ---- floating call pill ---- */
+.float-call { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 66px); left: 50%; transform: translateX(-50%); z-index: 45; width: min(94%, 430px); display: flex; align-items: center; gap: 8px; padding: 7px; border-radius: 999px; background: #1f1114; color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08); animation: float-in 0.25s ease-out; }
+@keyframes float-in { from { opacity: 0; transform: translate(-50%, -12px); } }
+.float-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.14); color: #fff; cursor: pointer; }
+.float-btn svg { width: 22px; height: 22px; }
+.float-btn.off { background: #fff; color: #1f1114; }
+.float-btn.end { background: #e5484d; }
+.float-btn.live { background: #1f8f4e; cursor: default; }
+.float-btn:disabled { opacity: 0.45; }
+.float-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.float-faces { display: flex; align-items: center; flex: none; }
+.float-face { position: relative; display: inline-flex; border-radius: 50%; border: 2px solid #1f1114; margin-left: -10px; }
+.float-face:first-child { margin-left: 0; }
+.float-face.speaking { border-color: #3ddc84; }
+.float-more { margin-left: 4px; font: 700 12px var(--font-body); }
+.float-text { display: flex; flex-direction: column; min-width: 0; text-align: left; line-height: 1.25; }
+.float-text b { font: 700 14px var(--font-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.float-text small { font: 500 12px var(--font-body); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.float-join { flex: none; min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: #1f8f4e; color: #fff; font: 700 14px var(--font-heading); cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .float-call { animation: none; } }
+
+/* ---- video calls ---- */
+.vstage { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 4px 8px; gap: 4px; }
+.vstage-tiles { flex: 1; min-height: 0; position: relative; }
+.vstage.grid .vstage-tiles { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(120px, 1fr); gap: 6px; overflow-y: auto; }
+.vstage.grid.n1 .vstage-tiles { grid-template-columns: 1fr; }
+.vtile { overflow: hidden; border-radius: 16px; background: #000; cursor: pointer; border: 2px solid transparent; }
+.vtile.cell { position: relative; min-height: 0; }
+.vtile.speaking { border-color: #3ddc84; }
+.vtile .video-tile { width: 100%; height: 100%; border-radius: 0; }
+.vtile.big { position: absolute; inset: 0; }
+.vstage.spot .vtile.big { bottom: 110px; }
+.vtile.pip { position: absolute; right: 10px; bottom: 10px; z-index: 2; width: 30%; max-width: 132px; aspect-ratio: 3 / 4; border-color: rgba(255, 255, 255, 0.6); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); touch-action: none; }
+.vtile.thumb { position: absolute; bottom: 4px; width: 80px; height: 100px; }
+.vstage.spot .vstage-tiles { overflow-x: auto; }
+.vtile .video-name { font-size: 11px; max-width: calc(100% - 16px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vtile.screen video, .vstage.fit .vtile.big video { object-fit: contain; }
+.vtile-off { position: relative; width: 100%; height: 100%; display: grid; place-items: center; background: #2a171b; color: #fff; }
+.vtile-muted { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.vtile-muted svg { width: 14px; height: 14px; }
+.vtile-more { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 20px; cursor: pointer; }
+.vstage-tools { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; font: 600 12px var(--font-body); }
+.vstage-tools button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: inherit; font: inherit; cursor: pointer; }
+.call.immersive > .call-top, .call.immersive > .call-dock, .call.immersive > .duo-state, .call.immersive .vstage-tools { display: none; }
+.call.immersive .vstage { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+.call.immersive .vtile.big { border-radius: 0; }

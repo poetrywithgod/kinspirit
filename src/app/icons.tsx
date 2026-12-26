@@ -262,6 +262,12 @@ export const VideoIcon = () => (
   </svg>
 )
 
+export const FlipIcon = () => (
+  <svg {...base}>
+    <path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4" />
+  </svg>
+)
+
 export const ForwardIcon = () => (
   <svg {...base}>
     <path d="M15 7l5 5-5 5" />

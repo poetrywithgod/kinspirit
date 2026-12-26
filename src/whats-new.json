@@ -1,13 +1,11 @@
 {
-  "id": "105",
+  "id": "106",
   "title": "What's new in Kinspirit",
   "items": [
-    "A call now has one link that does not change. Kinspirit links open straight in the app.",
-    "If your group is already on a call, pressing Call takes you into it instead of starting another.",
-    "People in a call show with their names and photos, and joining is quicker on a weak network.",
-    "Tap a call in a chat to see how long it lasted and who joined, or to call back.",
-    "More emojis for reactions. Tap a reaction to see who reacted.",
-    "Select text while typing to make it bold, italic, underlined, struck through or a quote.",
-    "Wrong phone number? Correct it in Settings under Account and security."
+    "Your messages stay on your phone, even after an update or with no internet. Scroll up for older ones.",
+    "New group members can read the last 200 messages.",
+    "A floating call bar at the top: mute, leave, or join a group call with one tap.",
+    "Tidier emoji reactions.",
+    "New video call button. Tap a picture to make it big, drag the small one, and flip your camera."
   ]
 }

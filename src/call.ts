@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
 import { decodeVerseMsg, encodeVerseText, type Shown } from './bible/verses'
-import { ApiError, type CallPass, answerCall, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster } from './api'
+import { ApiError, type CallPass, answerCall, callIsVideo, callSetVideo, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster } from './api'
 import { CallRoom, isDenied, warmCall } from './callRoom'
 import type { Wire } from './callWire'
 import { addLocalAudio } from './library'
@@ -29,6 +29,9 @@ export type CallState = {
   role: 'host' | 'member'
   micOn: boolean
   camOn: boolean
+  video: boolean // this is a video call: the pictures take the screen
+  camBack: boolean // I am showing the back camera
+  weak: boolean // the network is poor right now
   sharing: boolean // I am sharing my screen
   present: { index: number; count: number } | null // I am showing slides from my phone
   shown: ShownVerse | null // a Bible passage someone is showing to the call
@@ -62,6 +65,9 @@ const idle: CallState = {
   role: 'member',
   micOn: false,
   camOn: false,
+  video: false,
+  camBack: false,
+  weak: false,
   sharing: false,
   present: null,
   shown: null,
@@ -216,6 +222,10 @@ function refresh() {
       ...(people.length > 1 && st.dial !== 'none' ? { dial: 'none' as const } : {}),
       micOn: r.micOn,
       camOn: r.camOn,
+      camBack: !!r.facingBack,
+      weak: !!r.weakNetwork,
+      // Once someone shows their camera it stays a video call, so the screen does not jump about.
+      ...(people.some((p) => p.video) ? { video: true } : {}),
       sharing: r.sharing,
       ...(r.sharing || !st.present ? {} : { present: null }),
     })
@@ -325,6 +335,7 @@ document.addEventListener('visibilitychange', () => {
   void holdScreenAwake()
   room?.resumeSound()
   void ensureMic(true)
+  void ensureCamera()
   refresh()
 })
 
@@ -476,9 +487,13 @@ async function comeBack() {
 }
 
 /** Join the call for this chat. As the caller (`opts.caller`) this also starts ringing the others. */
-export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callId?: string; resume?: boolean; guest?: boolean } = {}) {
+export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callId?: string; resume?: boolean; guest?: boolean; video?: boolean } = {}) {
   if (st.phase !== 'idle') {
-    if (st.cid === chat.id) return set({ open: true })
+    if (st.cid === chat.id) {
+      set({ open: true })
+      if (opts.video && !st.camOn) await toggleCamera()
+      return
+    }
     return set({ error: 'You are already in another call. Leave it first.', open: false })
   }
   set({ ...idle, phase: 'connecting', open: true, cid: chat.id, title: chat.name, direct: chat.kind !== 'group', meeting: !!chat.meeting, guest: !!opts.guest, callId: opts.callId ?? '' })
@@ -488,8 +503,10 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
     if (opts.caller) {
       const c = await startCallRpc(chat.id)
       if (!c) throw new ApiError('call_failed', 'Could not start the call. Try again.')
-      if (c.mine) set({ callId: c.id, isCaller: true, dial: 'calling' })
-      else {
+      if (c.mine) {
+        set({ callId: c.id, isCaller: true, dial: 'calling' })
+        if (opts.video) await callSetVideo(c.id)?.catch(() => undefined) // the other phone then says "video call"
+      } else {
         // The other person rang at the same moment: just answer their call.
         await answerCall(c.id).catch(() => undefined)
         set({ callId: c.id })
@@ -506,6 +523,15 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
       if (micWanted && !st.notice) set({ notice: 'Stay on Kinspirit while you talk. Your phone pauses the microphone if you switch to another app.' })
     } else {
       set({ notice: 'The host has locked microphones.' })
+    }
+    const video = !!opts.video || (!opts.caller && !opts.resume && !!opts.callId && (await callIsVideo(opts.callId)) === true)
+    if (video && room) {
+      set({ video: true })
+      if (pass.role === 'host' || !pass.locked) {
+        await room.setCamera(true, dataSaver()).catch((e) =>
+          set({ notice: isDenied(e) ? 'The camera is blocked. Allow it in your browser to share video.' : 'Could not start the camera. Check that no other app is using it.' }),
+        )
+      }
     }
     rememberCall()
     startBeat(chat.id)
@@ -577,12 +603,12 @@ function watchCall() {
 }
 
 /** Starts a call: rings the others. If a call is already running in this chat, joins it instead. */
-export async function startCall(chat: CallTarget) {
-  if (st.phase !== 'idle') return void joinCall(chat)
+export async function startCall(chat: CallTarget, opts: { video?: boolean } = {}) {
+  if (st.phase !== 'idle') return void joinCall(chat, opts)
   // Is a call already running here? Then everyone goes into that one. Nobody is rung again.
   const running = await callOngoing(chat.id).catch(() => null)
   if (running?.count) {
-    await joinCall(chat, { callId: running.call_id ?? undefined })
+    await joinCall(chat, { ...opts, callId: running.call_id ?? undefined })
     if (getCall().phase === 'live') set({ notice: 'A call was already going on, so you joined it.' })
     return
   }
@@ -592,7 +618,7 @@ export async function startCall(chat: CallTarget) {
   } catch (e) {
     return set({ error: e instanceof ApiError ? e.message : 'Could not start the call.' })
   }
-  await joinCall(chat, active ? {} : { caller: true })
+  await joinCall(chat, active ? opts : { ...opts, caller: true })
   if (active) set({ notice: 'A call was already going on, so you joined it.' })
 }
 
@@ -658,6 +684,26 @@ export async function toggleCamera() {
   } catch (e) {
     set({ notice: isDenied(e) ? 'The camera is blocked. Allow it in your browser to share video.' : 'Could not start the camera. Check that no other app is using it.' })
   }
+  refresh()
+}
+
+export async function flipCamera() {
+  if (!room?.camOn) return
+  try {
+    await room.flipCamera()
+  } catch {
+    set({ notice: 'Could not switch cameras.' })
+  }
+  refresh()
+}
+
+/** After coming back to the app: phones can take the camera away while another app is in front. */
+async function ensureCamera() {
+  if (!room || st.phase !== 'live') return
+  await wait(700)
+  const r = room
+  if (!r || !r.camBroken?.()) return
+  await r.restartCamera().catch(() => set({ notice: 'Your camera stopped. Tap Video to turn it on again.' }))
   refresh()
 }
 

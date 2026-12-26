@@ -104,6 +104,9 @@ export class CallRoom {
   private rtm: RTMClient | null = null
   private mic: IMicrophoneAudioTrack | null = null
   private cam: ICameraVideoTrack | null = null
+  private facing: 'user' | 'environment' = 'user'
+  private saver = false
+  private weak = false
   private share: ILocalVideoTrack | null = null
   private roster = new Map<number, string>() // uid -> account id, from the Signaling channel
   private audio = new Map<number, IRemoteAudioTrack>() // uid -> their sound track
@@ -243,6 +246,16 @@ export class CallRoom {
       if (reason === 'LEAVE') return
       if (reason === 'UID_BANNED' || reason === 'CHANNEL_BANNED' || reason === 'IP_BANNED') return this.hooks.onClosed('removed')
       this.hooks.onClosed('lost')
+    })
+    let bad = 0
+    c.on('network-quality', (q) => {
+      if (this.closed || c !== this.client) return
+      // 4 and up is poor. A few seconds in a row, so one hiccup says nothing.
+      bad = Math.max(q.uplinkNetworkQuality, q.downlinkNetworkQuality) >= 4 ? Math.min(bad + 1, 3) : Math.max(bad - 1, 0)
+      const weak = bad >= 3 ? true : bad === 0 ? false : this.weak
+      if (weak === this.weak) return
+      this.weak = weak
+      this.hooks.onChange()
     })
     c.on('token-privilege-will-expire', () => void this.renew())
     c.on('token-privilege-did-expire', () => void this.renew().catch(() => this.hooks.onClosed('lost')))
@@ -533,9 +546,10 @@ export class CallRoom {
       return this.hooks.onChange()
     }
     if (this.cam) return
+    this.saver = saver
     const max = saver ? 70 : 150
     const t = await this.rtc.createCameraVideoTrack({
-      facingMode: 'user',
+      facingMode: this.facing,
       optimizationMode: 'motion',
       encoderConfig: { width: saver ? 240 : 480, height: saver ? 180 : 360, frameRate: saver ? 10 : 15, bitrateMax: max, bitrateMin: Math.round(max / 4) },
     })
@@ -549,6 +563,35 @@ export class CallRoom {
     }
     this.cam = t
     this.hooks.onChange()
+  }
+
+  /** Changes between the front and back camera. The old one is released first (phones allow one at a time). */
+  async flipCamera(): Promise<void> {
+    if (!this.cam) return
+    const was = this.facing
+    await this.setCamera(false, false)
+    this.facing = was === 'user' ? 'environment' : 'user'
+    try {
+      await this.setCamera(true, this.saver)
+    } catch (e) {
+      this.facing = was // no second camera: go back to the one that worked
+      await this.setCamera(true, this.saver)
+      throw e
+    }
+  }
+  get facingBack(): boolean {
+    return this.facing === 'environment'
+  }
+  /** The phone paused or took the camera while the app was away? */
+  camBroken(): boolean {
+    return !!this.cam && this.cam.getMediaStreamTrack().readyState === 'ended'
+  }
+  async restartCamera(): Promise<void> {
+    await this.setCamera(false, false)
+    await this.setCamera(true, this.saver)
+  }
+  get weakNetwork(): boolean {
+    return this.weak
   }
 
   // ---------- presenting (screen, slides, back camera) ----------

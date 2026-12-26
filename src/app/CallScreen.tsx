@@ -26,6 +26,7 @@ import {
   stopRecording,
   toggleMic,
   toggleCamera,
+  flipCamera,
   videoTrackOf,
   useCall,
 } from '../call'
@@ -46,8 +47,9 @@ import { useMeetingChat } from '../meetingChat'
 import { MeetingChatPanel } from './MeetingChatPanel'
 import { fmtDur } from '../time'
 import { Avatar } from './Avatar'
-import { VideoTile } from './VideoTile'
-import { ChatIcon, CloseIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, PhoneIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon, BookIcon } from './icons'
+import { VideoStage } from './VideoStage'
+import { FloatingCall } from './FloatingCall'
+import { ChatIcon, CloseIcon, DownIcon, HangupIcon, AnswerIcon, LockIcon, MicIcon, MicOffIcon, RecordIcon, SpeakerIcon, AddPersonIcon, ScreenShareIcon, VideoIcon, PeopleIcon, BookIcon, FlipIcon } from './icons'
 
 function useElapsed(since: number) {
   const [now, setNow] = useState(Date.now())
@@ -64,6 +66,7 @@ export function CallLayer() {
   const c = useCall()
   const secs = useElapsed(c.startedAt)
   const [whoId, setWhoId] = useState('') // the person whose card I tapped
+  const [immersive, setImmersive] = useState(false) // video fills the screen, buttons hidden
   const [soon, setSoon] = useState('')
   const [adding, setAdding] = useState<Person[] | null>(null)
   const [addFilter, setAddFilter] = useState('')
@@ -142,11 +145,6 @@ export function CallLayer() {
     listContacts().then(setAdding).catch(() => setSoon('Could not load your contacts.'))
   }
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('in-call', c.phase !== 'idle' && !c.open)
-    return () => document.documentElement.classList.remove('in-call')
-  }, [c.phase, c.open])
-
   // If the person I opened leaves the call, close their sheet.
   useEffect(() => {
     if (whoId && !c.people.some((p) => p.id === whoId)) setWhoId('')
@@ -178,14 +176,20 @@ export function CallLayer() {
 
   if (!c.open) {
     return (
-      <button type="button" className="call-bar" onClick={() => showCall(true)}>
-        <PhoneIcon />
-        <span className="call-bar-title">{c.reconnecting ? 'Reconnecting…' : c.needsSound ? 'Tap to hear the call' : `In call · ${c.title}`}</span>
-        <span className="call-bar-time">
-          {c.people.length} {c.people.length === 1 ? 'person' : 'people'} · {fmtDur(secs)}
-        </span>
-        {c.recording && <span className="rec-dot" aria-label="Recording" />}
-      </button>
+      <FloatingCall
+        label={c.reconnecting ? 'Reconnecting…' : c.needsSound ? 'Tap to hear the call' : c.title}
+        sub={`${c.people.length} ${c.people.length === 1 ? 'person' : 'people'} · ${fmtDur(secs)}${c.recording ? ' · Recording' : ''}`}
+        people={[...c.people].sort((a, b) => Number(b.speaking) - Number(a.speaking) || Number(a.me) - Number(b.me))}
+        video={c.video}
+        onOpen={() => {
+          if (c.needsSound) enableSound()
+          showCall(true)
+        }}
+        micOn={c.micOn}
+        canSpeak={c.canSpeak}
+        onMic={() => void toggleMic()}
+        onHangup={leaveCall}
+      />
     )
   }
 
@@ -196,9 +200,35 @@ export function CallLayer() {
   const withVideo = c.people.filter((p) => p.video && videoTrackOf(p.id))
   const screen = c.people.some((p) => p.sharing) ? screenTrack() : undefined
   const sharer = screen ? c.people.find((p) => p.id === screen.identity) : undefined
+  const staged = !connecting && (withVideo.length > 0 || !!screen)
+  const selfShare = (
+    <div className="video-tile screen self-share">
+      <p>{c.present ? `You are presenting · slide ${c.present.index + 1} of ${c.present.count}` : canShareScreen() ? 'You are sharing your screen.' : 'You are showing your back camera.'}</p>
+      {c.present && c.present.count > 1 && (
+        <div className="slide-nav" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="btn btn-quiet" disabled={c.present.index === 0} onClick={() => slideStep(-1)}>
+            ‹ Back
+          </button>
+          <button type="button" className="btn" disabled={c.present.index >= c.present.count - 1} onClick={() => slideStep(1)}>
+            Next ›
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn"
+        onClick={(e) => {
+          e.stopPropagation()
+          void toggleScreenShare()
+        }}
+      >
+        Stop sharing
+      </button>
+    </div>
+  )
 
   return (
-    <div className="call" role="dialog" aria-label="Call">
+    <div className={`call${staged ? ' video' : ''}${staged && immersive ? ' immersive' : ''}`} role="dialog" aria-label="Call">
       <PatternLayer />
       <header className="call-top">
         <button type="button" className="icon-btn" aria-label="Minimise the call" onClick={() => showCall(false)}>
@@ -242,46 +272,30 @@ export function CallLayer() {
           🔈 Tap here to turn the call sound on
         </button>
       )}
+      {c.weak && !c.reconnecting && (
+        <p className="call-note warn" role="status">
+          Weak network.{c.camOn ? ' Turn your video off if the sound breaks up.' : ''}
+        </p>
+      )}
       {(soon || c.notice) && <p className="call-note">{soon || c.notice}</p>}
 
-      {screen && (
-        <div className="screen-stage" aria-label="Shared screen">
-          {sharer?.me ? (
-            <div className="video-tile screen self-share">
-              <p>{c.present ? `You are presenting · slide ${c.present.index + 1} of ${c.present.count}` : canShareScreen() ? 'You are sharing your screen.' : 'You are showing your back camera.'}</p>
-              {c.present && c.present.count > 1 && (
-                <div className="slide-nav">
-                  <button type="button" className="btn btn-quiet" disabled={c.present.index === 0} onClick={() => slideStep(-1)}>
-                    ‹ Back
-                  </button>
-                  <button type="button" className="btn" disabled={c.present.index >= c.present.count - 1} onClick={() => slideStep(1)}>
-                    Next ›
-                  </button>
-                </div>
-              )}
-              <button type="button" className="btn" onClick={() => void toggleScreenShare()}>
-                Stop sharing
-              </button>
-            </div>
-          ) : (
-            <VideoTile track={screen.track} name={`@${sharer?.name ?? 'Someone'}'s screen`} className="screen" />
-          )}
-        </div>
+      {staged && (
+        <VideoStage
+          people={c.people}
+          camBack={c.camBack}
+          immersive={immersive}
+          onImmersive={setImmersive}
+          onPerson={setWhoId}
+          screen={screen ? { track: screen.track, name: sharer?.me ? 'Your screen' : `@${sharer?.name ?? 'Someone'}'s screen`, content: sharer?.me ? selfShare : undefined } : undefined}
+        />
       )}
 
-      {withVideo.length > 0 && (
-        <div className={`video-stage n${Math.min(withVideo.length, 4)}${c.direct ? ' duo' : ''}`} aria-label="Video">
-          {withVideo.map((p) => {
-            const t = videoTrackOf(p.id)
-            return t ? <VideoTile key={p.id} track={t} name={p.me ? 'You' : `@${p.name}`} mirror={p.me} className={p.me && c.direct && withVideo.length > 1 ? 'self' : ''} /> : null
-          })}
-        </div>
-      )}
-
-      {c.direct && c.people.length <= 2 && withVideo.length > 0 ? (
-        <p className="duo-state compact" role="status">
-          {c.peerAway ? 'They lost connection. Waiting for them to come back…' : other?.away ? 'They switched to another app.' : fmtDur(secs)}
-        </p>
+      {staged ? (
+        c.direct && c.people.length <= 2 ? (
+          <p className="duo-state compact" role="status">
+            {c.peerAway ? 'They lost connection. Waiting for them to come back…' : other?.away ? 'They switched to another app.' : c.dial === 'ringing' ? 'Ringing…' : c.dial === 'calling' ? 'Calling…' : fmtDur(secs)}
+          </p>
+        ) : null
       ) : c.direct && c.people.length <= 2 ? (
         <div className="duo">
           <div className={`duo-avatar${other?.speaking ? ' speaking' : ''}${c.dial !== 'none' || connecting ? ' calling' : ''}`}>
@@ -413,6 +427,12 @@ export function CallLayer() {
             <VideoIcon />
             <span>{c.camOn ? 'Stop video' : 'Video'}</span>
           </button>
+          {c.camOn && (
+            <button type="button" className="ctl" onClick={() => void flipCamera()}>
+              <FlipIcon />
+              <span>Flip</span>
+            </button>
+          )}
           <button
             type="button"
             className={`ctl${bibleOpen || c.shown ? ' on' : ''}`}
@@ -661,7 +681,7 @@ export function IncomingLayer() {
           <Avatar src={c.caller_avatar} name={c.caller_username} size={104} />
         </div>
         <p className="incoming-name">@{c.caller_username}</p>
-        <p className="incoming-sub">{group ? `is calling ${c.title ?? 'the group'}` : 'Kinspirit audio call…'}</p>
+        <p className="incoming-sub">{group ? `is ${c.video ? 'video ' : ''}calling ${c.title ?? 'the group'}` : c.video ? 'Kinspirit video call…' : 'Kinspirit audio call…'}</p>
       </div>
       <div className="incoming-actions">
         <button type="button" className="ctl leave" aria-label="Decline" onClick={() => void declineIncoming()}>

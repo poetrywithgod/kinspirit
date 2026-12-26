@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, MAX_AUDIO_BYTES, MAX_MEDIA_BYTES, audioPath, deleteMessage, editMessage, fetchMessages, fetchFrom, groupRules, type GroupRules, setTypingRpc, whoTyping, markRead, myId, sendAudio, sendMedia, sendMessage, sendVoice, groupMembers, type Message, type Person } from '../api'
+import { ApiError, MAX_AUDIO_BYTES, MAX_MEDIA_BYTES, audioPath, deleteMessage, editMessage, fetchFrom, groupRules, type GroupRules, setTypingRpc, whoTyping, markRead, myId, sendAudio, sendMedia, sendMessage, sendVoice, groupMembers, type Message, type Person } from '../api'
 import { AudioLibrary } from './AudioLibrary'
 import { isAndroid } from '../native'
 import { AUDIO_ACCEPT, DOCUMENT_ACCEPT, isAudioFile, claimPick, isImage, readable, isVideo, prepareImage, probeVideo, typeOf, type Prepared } from '../media'
@@ -9,6 +9,9 @@ import { LinkPreview } from './LinkPreview'
 import { firstLink } from '../links'
 import { useBackClose } from '../backStack'
 import { MediaBubble } from './MediaBubble'
+import { FloatingCall, type FloatingPerson } from './FloatingCall'
+import { FIRST_PAGE, olderHistory, openHistory, syncHistory } from '../history'
+import type { ChatMeta } from '../localdb'
 import { ProfileView } from './ProfileView'
 import { ReportSheet } from './ReportSheet'
 import { QUICK_REACTIONS, STICKER_GROUPS } from '../stickers'
@@ -26,7 +29,7 @@ import { MessageText } from './MessageText'
 import { ReactionsSheet } from './ReactionsSheet'
 import { CallDetails } from './CallDetails'
 import { applyFormat, plainText, type Mark } from '../format'
-import { callOngoing, callStatus, pinMessage, pinnedMessages } from '../api'
+import { callOngoing, callPresent, callStatus, pinMessage, pinnedMessages } from '../api'
 import { previewOf } from '../forwardMedia'
 import { joinCall, showCall, startCall, useCall } from '../call'
 import { VoiceBubble } from './VoiceBubble'
@@ -40,7 +43,7 @@ import { clock, fmtDur } from '../time'
 import { usePolling } from '../usePolling'
 import { Avatar } from './Avatar'
 import type { ChatTarget } from './ChatsTab'
-import { FileIcon, ImageIcon, BackIcon, ChevronDownIcon, ClipIcon, CloseIcon, CopyIcon, EditIcon, MicIcon, PhoneIcon, ReplyIcon, TrashIcon, DownloadIcon, MusicIcon, PauseIcon, PlayIcon, SendIcon, ForwardIcon, SearchIcon, PinIcon } from './icons'
+import { FileIcon, ImageIcon, BackIcon, ChevronDownIcon, ClipIcon, CloseIcon, CopyIcon, EditIcon, MicIcon, PhoneIcon, VideoIcon, ReplyIcon, TrashIcon, DownloadIcon, MusicIcon, PauseIcon, PlayIcon, SendIcon, ForwardIcon, SearchIcon, PinIcon } from './icons'
 import { ForwardSheet } from './ForwardSheet'
 import { canForward } from '../forwardMedia'
 import { ChatSearch } from './ChatSearch'
@@ -189,6 +192,7 @@ export function ChatView({
   const voiceIds = useVoiceIds()
   const call = useCall()
   const [callInfo, setCallInfo] = useState<{ active: boolean; count: number } | null>(null)
+  const [inCall, setInCall] = useState<FloatingPerson[]>([]) // who is in the running call, for the floating bar
   const recentCall = messages.some((m) => m.kind === 'call' && Date.now() - new Date(m.created_at).getTime() < 6 * 3600 * 1000)
   const inThisCall = call.phase !== 'idle' && call.cid === chat.id
   usePolling(
@@ -197,6 +201,10 @@ export function ChatView({
         const running = await callOngoing(chat.id).catch(() => null)
         // Nobody on the new version is in it: ask the call service too (people on an older app).
         setCallInfo(running?.count ? { active: true, count: running.count } : await callStatus(chat.id))
+        if (running?.count) {
+          const rows = (await callPresent(chat.id)?.catch(() => [])) ?? []
+          setInCall(rows.map((p) => ({ id: p.user_id, name: p.username, avatar: p.avatar_url })))
+        }
       } catch {
         setCallInfo(null) // calls not set up, or offline: no banner
       }
@@ -228,23 +236,44 @@ export function ChatView({
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
-  // Only the server's own timestamps decide what to fetch next, so a wrong phone clock can never hide messages.
-  const cursor = useRef<string | undefined>(undefined)
-  const lastServerTime = () =>
-    cursor.current ? new Date(new Date(cursor.current).getTime() - 120000).toISOString() : undefined
+  // Messages are kept on this phone: they show at once (even offline), then only what changed is fetched.
+  const meta = useRef<ChatMeta | null>(null)
+  const openedStore = useRef(false)
+  const [hasOlder, setHasOlder] = useState(false)
+  const olderBusy = useRef(false)
+  const oldestShown = useRef('')
+  const fromBottom = useRef<number | null>(null)
 
   usePolling(async () => {
     try {
-      const after = lastServerTime()
-      const rows = await fetchMessages(chat.id, after)
+      const stored: Message[] = []
+      if (!openedStore.current) {
+        openedStore.current = true
+        const h = await openHistory(chat.id)
+        if (h) {
+          meta.current = { floor: h.floor, cursor: h.cursor }
+          oldestShown.current = h.rows[0].created_at
+          stored.push(...h.rows)
+          setHasOlder(!!h.floor || h.rows.length >= FIRST_PAGE)
+          setMessages((cur) => merge(h.rows, cur))
+          setLoaded(true)
+        }
+      }
+      const first = !meta.current
+      const synced = await syncHistory(chat.id, meta.current)
+      meta.current = synced.meta
+      const rows = synced.rows
       setLoaded(true)
       setError('')
+      if (first && rows.length) {
+        oldestShown.current = rows[0].created_at
+        setHasOlder(!!synced.meta.floor)
+      }
       if (rows.length) {
-        const newest = rows.reduce((t, r) => ((r.updated_at ?? r.created_at) > t ? (r.updated_at ?? r.created_at) : t), '')
-        if (!cursor.current || newest > cursor.current) cursor.current = newest
         // The look-back re-fetches a few recent rows; only react to what is new or changed.
-        const known = new Map(messagesRef.current.map((m) => [m.id, m]))
-        const changed = rows.filter((r) => known.get(r.id)?.updated_at !== r.updated_at)
+        const known = new Map([...stored, ...messagesRef.current].map((m) => [m.id, m]))
+        // A change to a message far back (not on screen) is stored, but does not appear out of place.
+        const changed = rows.filter((r) => known.get(r.id)?.updated_at !== r.updated_at && (known.has(r.id) || r.created_at >= oldestShown.current))
         if (changed.length) setMessages((cur) => merge(cur, changed))
         if (rows.some((m) => m.sender_id !== me && !known.has(m.id))) {
           void readChat()
@@ -465,7 +494,35 @@ export function ChatView({
   const onScroll = () => {
     const el = list.current
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    if (el && el.scrollTop < 160 && el.scrollHeight > el.clientHeight) void loadOlder()
   }
+
+  /** Brings in the page before what is on screen, keeping the person's place. */
+  const loadOlder = async () => {
+    if (!hasOlder || olderBusy.current || !meta.current) return
+    olderBusy.current = true
+    try {
+      const r = await olderHistory(chat.id, meta.current, oldestShown.current)
+      meta.current = { floor: r.meta.floor, cursor: meta.current.cursor }
+      if (r.rows.length) {
+        oldestShown.current = r.rows[0].created_at
+        const el = list.current
+        if (el) fromBottom.current = el.scrollHeight - el.scrollTop
+        stick.current = false
+        setMessages((cur) => merge(r.rows, cur))
+      }
+      if (r.done) setHasOlder(false)
+    } catch {
+      /* offline: scrolling up tries again */
+    } finally {
+      olderBusy.current = false
+    }
+  }
+  useLayoutEffect(() => {
+    const el = list.current
+    if (el && fromBottom.current !== null) el.scrollTop = el.scrollHeight - fromBottom.current
+    fromBottom.current = null
+  }, [messages])
 
   const push = useCallback(
     (m: Message) => {
@@ -901,6 +958,15 @@ export function ChatView({
         <button
           type="button"
           className="icon-btn call-btn"
+          aria-label={inThisCall ? 'Return to the video call' : 'Start a video call'}
+          disabled={iBlocked && !inThisCall}
+          onClick={() => void startCall(chat, { video: true })}
+        >
+          <VideoIcon />
+        </button>
+        <button
+          type="button"
+          className="icon-btn call-btn"
           aria-label={inThisCall ? 'Return to the call' : 'Start a call'}
           disabled={iBlocked && !inThisCall}
           onClick={() => (inThisCall ? showCall(true) : void startCall(chat))}
@@ -911,16 +977,14 @@ export function ChatView({
 
       {searching && <ChatSearch chatId={chat.id} who={who} onPick={(m) => void openResult(m)} onClose={() => setSearching(false)} />}
 
-      {inThisCall ? (
-        <button type="button" className="call-strip" onClick={() => showCall(true)}>
-          <PhoneIcon /> You are in this call · Return
-        </button>
-      ) : (
-        callInfo?.active && (
-          <button type="button" className="call-strip" onClick={() => void joinCall(chat)}>
-            <PhoneIcon /> Call in progress · {callInfo.count} in call · Join
-          </button>
-        )
+      {call.phase === 'idle' && callInfo?.active && (
+        <FloatingCall
+          label={isGroup ? 'Group call going on' : 'Call going on'}
+          sub={`${callInfo.count} in call · Tap to join`}
+          people={inCall}
+          onOpen={() => void joinCall(chat)}
+          onJoin={() => void joinCall(chat)}
+        />
       )}
 
       {pins.length > 0 && pins[pinIdx] && (
@@ -953,6 +1017,11 @@ export function ChatView({
 
       <div className="chat-list" ref={list} onScroll={onScroll}>
         {!loaded && !error && <p className="muted center">Loading…</p>}
+        {hasOlder && (
+          <button type="button" className="older-btn" onClick={() => void loadOlder()}>
+            Load earlier messages
+          </button>
+        )}
         {fwdNote && (
           <p className="muted center error-x" role="status">
             <span>{fwdNote}</span>
@@ -1393,6 +1462,7 @@ export function ChatView({
                   setMenu(null)
                 }}
               >
+                <PinIcon />
                 {pins.some((p) => p.id === menu.id) ? 'Unpin' : 'Pin'}
               </button>
             )}

@@ -1,6 +1,6 @@
 // Incoming calls: the phone rings while the app is open, with Accept and Decline.
 import { useSyncExternalStore } from 'react'
-import { answerCall, declineCall, incomingCalls, type IncomingCall } from './api'
+import { answerCall, callIsVideo, declineCall, incomingCalls, type IncomingCall } from './api'
 import { getCall, joinCall } from './call'
 import { warmCall } from './callRoom'
 
@@ -14,6 +14,7 @@ const set = (c: IncomingCall | null) => {
   if (c) warmCall() // so answering connects quickly
   c ? startRing() : stopRing()
   subs.forEach((f) => f())
+  if (c) void markVideo(c.id)
 }
 
 /** Asked every few seconds while the app is open. */
@@ -21,6 +22,17 @@ export async function pollIncoming(): Promise<void> {
   if (getCall().phase !== 'idle') return set(null) // already in a call
   const list = await incomingCalls()
   set(list.find((c) => !dismissed.has(c.id)) ?? null)
+}
+
+/** Learns whether the ringing call is a video call, so the screen says so. */
+async function markVideo(id: string) {
+  try {
+    if ((await callIsVideo(id)) !== true || current?.id !== id) return
+    current = { ...current, video: true }
+    subs.forEach((f) => f())
+  } catch {
+    /* stays an audio call on screen */
+  }
 }
 
 export async function acceptIncoming(): Promise<string> {
@@ -31,7 +43,7 @@ export async function acceptIncoming(): Promise<string> {
     const status = await answerCall(c.id)
     set(null)
     if (status !== 'answered') return 'That call has ended.'
-    await joinCall({ id: c.conversation_id, name: c.kind === 'group' ? (c.title ?? 'Group call') : `@${c.caller_username}`, kind: c.kind }, { callId: c.id })
+    await joinCall({ id: c.conversation_id, name: c.kind === 'group' ? (c.title ?? 'Group call') : `@${c.caller_username}`, kind: c.kind }, { callId: c.id, video: c.video })
     return ''
   } catch {
     set(null)
