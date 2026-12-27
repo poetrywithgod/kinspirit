@@ -89,3 +89,14 @@ describe('library', () => {
     expect(refuse('a.pdf', '', 26 * 1024 * 1024)).toMatch(/too big/)
   })
 })
+
+describe('moving the reading bar', () => {
+  it('stays on screen, and tucks into a bubble when pushed past an edge', async () => {
+    const { settle } = await import('../src/useDrag')
+    expect(settle(8, 2000, 344, 60, 360, 740)).toEqual({ x: 8, y: 672, side: null })
+    expect(settle(20, -50, 344, 60, 360, 740)).toEqual({ x: 8, y: 8, side: null })
+    expect(settle(-100, 300, 344, 60, 360, 740).side).toBe('left')
+    expect(settle(120, 300, 344, 60, 360, 740)).toEqual({ x: 294, y: 300, side: 'right' })
+    expect(settle(20, 200, 58, 58, 360, 740)).toEqual({ x: 8, y: 200, side: 'left' })
+  })
+})

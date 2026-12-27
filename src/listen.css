@@ -24,6 +24,10 @@ div.docv { background: #1b080c; }
 @keyframes eq { to { height: 16px; } }
 
 .read-mini { position: fixed; z-index: 92; top: calc(env(safe-area-inset-top, 0px) + 62px); left: 8px; right: 8px; max-width: 520px; margin: 0 auto; display: flex; align-items: center; gap: 0; padding: 6px 4px 6px 12px; border-radius: 18px; background: #2c0107; color: #fff; border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.read-mini { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; width: min(520px, calc(100% - 16px)); box-sizing: border-box; }
+.read-mini-grip { position: absolute; top: 3px; left: 50%; width: 34px; height: 4px; margin-left: -17px; border-radius: 2px; background: rgba(255, 255, 255, 0.35); }
+.read-mini.docked { width: 58px; height: 58px; padding: 0; right: auto; justify-content: center; border-radius: 50%; }
+.read-mini-bubble { width: 100%; height: 100%; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .read-mini-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .read-mini-info > span:last-child { min-width: 0; }
 .read-mini-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--font-heading, system-ui, sans-serif); }

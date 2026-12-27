@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useCall } from '../call'
 import { listenSnapshot, nextParagraph, pauseReading, prevParagraph, stopReading, toggleReading, useListening } from '../listenStore'
 import { toggle as toggleAudio } from '../player'
+import { useDrag } from '../useDrag'
 import { DocViewer } from './DocViewer'
 import { Bars } from './Listen'
 import { CloseIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons'
@@ -12,6 +13,7 @@ export function ReadingMini() {
   const { doc, rs } = useListening()
   const [open, setOpen] = useState<ReturnType<typeof listenSnapshot>['doc']>(null)
   const inCall = useCall().phase !== 'idle'
+  const drag = useDrag('kin-read-mini-spot')
 
   // A call takes the speaker: hold the reading and the music.
   useEffect(() => {
@@ -23,8 +25,16 @@ export function ReadingMini() {
   const playing = rs.status === 'playing' || rs.status === 'loading'
   return (
     <>
-      {doc && rs.status !== 'idle' && (
-        <div className="read-mini" role="region" aria-label="Reading aloud">
+      {doc && rs.status !== 'idle' && drag.docked && (
+        <div className="read-mini docked" style={drag.style} {...drag.handlers}>
+          <button type="button" className="read-mini-bubble" aria-label="Show the reading controls" onClick={drag.open}>
+            <Bars on={playing} />
+          </button>
+        </div>
+      )}
+      {doc && rs.status !== 'idle' && !drag.docked && (
+        <div className="read-mini" role="region" aria-label="Reading aloud. Drag to move it." style={drag.style} {...drag.handlers}>
+          <span className="read-mini-grip" aria-hidden="true" />
           <button type="button" className="read-mini-info" aria-label={`Open ${doc.name}`} onClick={() => setOpen(doc)}>
             <Bars on={playing} />
             <span>

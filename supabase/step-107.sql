@@ -21,17 +21,6 @@ create index if not exists library_items_chat on public.library_items (conversat
 
 alter table public.library_items enable row level security;
 
-drop policy if exists "library read" on public.library_items;
-create policy "library read" on public.library_items for select to authenticated
-  using (
-    owner = auth.uid()
-    or (
-      removed_at is null
-      and not public.is_blocked_between(auth.uid(), owner)
-      and (is_public or (conversation_id is not null and public.is_member(conversation_id)))
-    )
-  );
-
 drop policy if exists "library add" on public.library_items;
 create policy "library add" on public.library_items for insert to authenticated
   with check (
@@ -69,20 +58,41 @@ drop policy if exists "library files add" on storage.objects;
 create policy "library files add" on storage.objects for insert to authenticated
   with check (bucket_id = 'library' and (storage.foldername(name))[1] = auth.uid()::text);
 
--- Whoever may see the row may read the file (the table's own rules apply inside this check).
+drop policy if exists "library files remove" on storage.objects;
+create policy "library files remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'library' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Who may read. These run with the database's own rights: the app is not allowed to call is_blocked_between().
+create or replace function public.library_can_read(who uuid, shared boolean, cid uuid)
+returns boolean language sql security definer set search_path = public stable as $$
+  select who = auth.uid()
+      or (not public.is_blocked_between(auth.uid(), who) and (shared or (cid is not null and public.is_member(cid))));
+$$;
+
+create or replace function public.library_file_readable(file_path text)
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (
+    select 1 from public.library_items li
+     where li.path = file_path and li.removed_at is null
+       and public.library_can_read(li.owner, li.is_public, li.conversation_id)
+  );
+$$;
+
+revoke all on function public.library_can_read(uuid, boolean, uuid) from public, anon;
+revoke all on function public.library_file_readable(text) from public, anon;
+grant execute on function public.library_can_read(uuid, boolean, uuid) to authenticated;
+grant execute on function public.library_file_readable(text) to authenticated;
+
+drop policy if exists "library read" on public.library_items;
+create policy "library read" on public.library_items for select to authenticated
+  using (owner = auth.uid() or (removed_at is null and public.library_can_read(owner, is_public, conversation_id)));
+
 drop policy if exists "library files read" on storage.objects;
 create policy "library files read" on storage.objects for select to authenticated
   using (
     bucket_id = 'library'
-    and (
-      (storage.foldername(name))[1] = auth.uid()::text
-      or exists (select 1 from public.library_items li where li.path = storage.objects.name and li.removed_at is null)
-    )
+    and ((storage.foldername(name))[1] = auth.uid()::text or public.library_file_readable(name))
   );
-
-drop policy if exists "library files remove" on storage.objects;
-create policy "library files remove" on storage.objects for delete to authenticated
-  using (bucket_id = 'library' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- 100 MB per person, counted from the stored file, not from what the phone says.
 create or replace function public.library_guard()
