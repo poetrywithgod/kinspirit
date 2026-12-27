@@ -44,6 +44,11 @@ Deno.serve(async (req) => {
       if (upErr) return new Response(upErr.message, { status: 500 })
       removed += rows.length
     }
+    // Library documents that were removed (for example the message was deleted for everyone).
+    if (!dry) {
+      const { data: gone } = await sb.from('library_items').select('path').not('removed_at', 'is', null).order('removed_at', { ascending: false }).limit(200)
+      if (gone?.length) await sb.storage.from('library').remove(gone.map((g) => g.path as string))
+    }
     return Response.json({ days, dry, found, removed, failed })
   } catch (e) {
     return new Response(String(e), { status: 500 })

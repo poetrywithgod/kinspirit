@@ -1,0 +1,47 @@
+/* ---- reading aloud: the panel in the reader and the small floating player ---- */
+div.docv { background: #1b080c; }
+.docv .docv-top { background: #2c0107; }
+.docv .docv-listen { left: 8px; right: 8px; padding: 10px 12px 12px; border-radius: 24px; background: linear-gradient(165deg, #550416, #2c0107 70%); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); gap: 10px; color: #fff; }
+.listen-head { display: flex; align-items: center; gap: 10px; }
+.listen-head .docv-listen-line { flex: 1; text-align: left; }
+.listen-x { flex: none; width: 44px; height: 44px; margin: -6px -8px -6px 0; display: grid; place-items: center; border: 0; background: none; color: #fff; }
+.listen-x svg { width: 20px; height: 20px; }
+.docv .docv-round, .docv .docv-chip { min-height: 44px; }
+.docv .docv-round.big { width: 64px; height: 64px; background: #c42759; color: #fff; box-shadow: 0 6px 18px rgba(196, 39, 89, 0.5); }
+.docv-round:active, .docv-chip:active, .listen-min:active { transform: scale(0.96); }
+.listen-min { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 9px 14px; border: 0; border-radius: 16px; background: #fff; color: #2c0107; text-align: left; font-family: var(--font-body, system-ui, sans-serif); cursor: pointer; }
+.listen-min svg { flex: none; width: 24px; height: 24px; }
+.listen-min b { display: block; font: 600 15px var(--font-heading, system-ui, sans-serif); }
+.listen-min small { display: block; font-size: 12px; line-height: 1.3; color: #5f3a42; }
+.docv .docv-pdf.listening { padding-bottom: 250px; }
+
+.eq { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; width: 18px; height: 16px; }
+.eq i { flex: 1; height: 5px; border-radius: 2px; background: #ff7a9c; }
+.eq.on i { animation: eq 0.9s ease-in-out infinite alternate; }
+.eq.on i:nth-child(2) { animation-delay: -0.6s; }
+.eq.on i:nth-child(3) { animation-delay: -0.3s; }
+.eq.on i:nth-child(4) { animation-delay: -0.75s; }
+@keyframes eq { to { height: 16px; } }
+
+.read-mini { position: fixed; z-index: 92; top: calc(env(safe-area-inset-top, 0px) + 62px); left: 8px; right: 8px; max-width: 520px; margin: 0 auto; display: flex; align-items: center; gap: 0; padding: 6px 4px 6px 12px; border-radius: 18px; background: #2c0107; color: #fff; border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.read-mini-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.read-mini-info > span:last-child { min-width: 0; }
+.read-mini-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--font-heading, system-ui, sans-serif); }
+.read-mini-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: 0.75; }
+.read-mini .icon-btn { color: #fff; width: 38px; height: 44px; }
+.read-mini button:disabled { opacity: 0.35; }
+.read-mini-play { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #c42759; color: #fff; }
+.read-mini-play svg { width: 22px; height: 22px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .eq.on i { animation: none; height: 11px; }
+}
+
+/* the chat header holds one more button now */
+.chat-top .icon-btn { flex: none; }
+.chat-top .chat-title-btn { min-width: 0; }
+.chat-top { gap: 6px; }
+@media (max-width: 420px) {
+  .chat-top { gap: 2px; padding-right: 6px; }
+  .chat-top > .icon-btn { width: 37px; }
+}

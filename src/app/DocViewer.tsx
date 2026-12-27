@@ -8,6 +8,7 @@ import type { Pos } from '../reader'
 import { pageScale } from '../pdfScale'
 import { CloseIcon, DownloadIcon, SpeakerIcon } from './icons'
 import { useListen } from '../useListen'
+import { listenSnapshot, type ListenSource } from '../listenStore'
 import { useBackClose } from '../backStack'
 import { ListenBar } from './Listen'
 import '../docviewer.css'
@@ -158,7 +159,31 @@ function PdfPage({
   )
 }
 
-function PdfBody({ blob, zoom, onSave, listenOn, fileKey, onListenClose }: { blob: Blob; zoom: number; onSave: () => void; listenOn: boolean; fileKey?: string; onListenClose: () => void }) {
+function PdfBody({
+  blob,
+  name,
+  type,
+  getBlob,
+  zoom,
+  onSave,
+  listenOn,
+  fileKey,
+  onListenClose,
+  onMinimize,
+}: {
+  blob: Blob
+  name: string
+  type: string
+  getBlob: () => Promise<Blob | null | undefined>
+  zoom: number
+  onSave: () => void
+  listenOn: boolean
+  fileKey?: string
+  onListenClose: () => void
+  onMinimize: () => void
+}) {
+  // The opened PDF is shared with the voice: it is only thrown away when both are finished with it.
+  const hold = useRef<() => () => void>(() => () => undefined)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState(false)
   const [ask, setAsk] = useState<{ answer: (p: string) => void; wrong: boolean } | null>(null)
@@ -171,19 +196,30 @@ function PdfBody({ blob, zoom, onSave, listenOn, fileKey, onListenClose }: { blo
 
   useEffect(() => {
     let dead = false
-    let handle: { destroy: () => void } | undefined
+    let letGo: (() => void) | undefined
     void (async () => {
       const { openPdf } = await import('../pdf')
       const data = new Uint8Array(await blob.arrayBuffer())
       const h = await openPdf(data, (answer, wrong) => !dead && setAsk({ answer, wrong }))
       if (dead) return h.destroy()
-      handle = h
+      let users = 0
+      const retain = () => {
+        users++
+        let done = false
+        return () => {
+          if (done) return
+          done = true
+          if (--users === 0) h.destroy()
+        }
+      }
+      letGo = retain()
+      hold.current = retain
       setAsk(null)
       setDoc(h.doc)
     })().catch(() => !dead && setErr(true))
     return () => {
       dead = true
-      handle?.destroy()
+      letGo?.()
     }
   }, [blob])
 
@@ -210,7 +246,13 @@ function PdfBody({ blob, zoom, onSave, listenOn, fileKey, onListenClose }: { blo
         : null,
     [doc],
   )
-  const listen = useListen({ text, pages: doc?.numPages ?? 0, enabled: listenOn && !!doc, fileKey })
+  const source = useMemo<ListenSource | null>(
+    () => (doc && text ? { key: fileKey ?? name, name, type, getBlob, save: onSave, text, pages: doc.numPages, retain: () => hold.current() } : null),
+    // getBlob and onSave are stable for one file
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, text, fileKey, name],
+  )
+  const listen = useListen({ source, enabled: listenOn && !!doc })
   const here = listen.rs.pos
 
   // While reading, keep the paragraph being read in view.
@@ -279,7 +321,7 @@ function PdfBody({ blob, zoom, onSave, listenOn, fileKey, onListenClose }: { blo
           <PdfPage key={i + 1} doc={doc} n={i + 1} width={width} ratio={ratios[i + 1] ?? first} root={root} onRatio={onRatio} text={text} listen={listenOn} active={here && here.page === i + 1 && listen.rs.status !== 'idle' ? here.i : null} onPick={listen.playFrom} />
         ))}
       </div>
-      {listenOn && <ListenBar listen={listen} currentPage={cur} pages={doc.numPages} onClose={onListenClose} />}
+      {listenOn && <ListenBar listen={listen} currentPage={cur} pages={doc.numPages} onClose={onListenClose} onMinimize={onMinimize} />}
       {!listenOn && (
       <div className="docv-pager">
         {jump === null ? (
@@ -482,7 +524,8 @@ export function DocViewer({
 }) {
   const kind: DocKind | null = docKind(name, type)
   const [zoomI, setZoomI] = useState(1)
-  const [listenOn, setListenOn] = useState(false)
+  // Coming back to the file that is being read shows the controls straight away.
+  const [listenOn, setListenOn] = useState(() => listenSnapshot().doc?.key === (fileKey ?? name))
   const close = useDocBack(onClose)
   const blob = useLoad(async () => {
     const b = await getBlob()
@@ -503,7 +546,7 @@ export function DocViewer({
   else if (blob.state === 'loading') body = <Opening />
   else if (blob.state === 'error') body = <Problem text="This file is not on your phone any more. Close this and tap it again to download it." onSave={onSave} />
   else if (tooBig(kind, blob.value.size)) body = <Problem text="This file is too big to read in the app. Save it to open in another app." onSave={onSave} />
-  else if (kind === 'pdf') body = <PdfBody blob={blob.value} zoom={zoom} onSave={onSave} listenOn={listenOn} fileKey={fileKey} onListenClose={() => setListenOn(false)} />
+  else if (kind === 'pdf') body = <PdfBody blob={blob.value} name={name} type={type} getBlob={getBlob} zoom={zoom} onSave={onSave} listenOn={listenOn} fileKey={fileKey} onListenClose={() => setListenOn(false)} onMinimize={close} />
   else if (kind === 'docx') body = <DocxBody blob={blob.value} zoom={zoom} name={name} onSave={onSave} />
   else if (kind === 'sheet') body = <SheetBody blob={blob.value} name={name} zoom={zoom} onSave={onSave} />
   else if (kind === 'slides') body = <SlidesBody blob={blob.value} zoom={zoom} onSave={onSave} />

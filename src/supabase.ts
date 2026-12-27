@@ -455,9 +455,8 @@ export const storage = {
     return `${SUPABASE_URL}/storage/v1/object/public/avatars/${path}?v=${Date.now()}`
   },
 
-  /** Puts a file in the private "chat-files" bucket (safe to repeat for the same path). */
   /** Removes files from a storage bucket (my own uploads). Best effort: failures are ignored by callers. */
-  async remove(bucket: 'chat-files' | 'avatars', paths: string[]): Promise<void> {
+  async remove(bucket: 'chat-files' | 'avatars' | 'library', paths: string[]): Promise<void> {
     if (!paths.length) return
     await call(`/storage/v1/object/${bucket}`, { method: 'DELETE', body: { prefixes: paths }, token: await accessToken() })
   },
@@ -509,6 +508,27 @@ export const storage = {
         res.status,
       )
     }
+    return res.blob()
+  },
+
+  /* ---- the Library's own bucket ---- */
+  async uploadLibrary(path: string, file: Blob, contentType: string): Promise<void> {
+    try {
+      await call(`/storage/v1/object/library/${path}`, { rawBody: file, token: await accessToken(), headers: { 'Content-Type': contentType } })
+    } catch (e) {
+      if (e instanceof ApiError && /exceeded|too large|maximum/i.test(e.raw)) throw new ApiError('too_large', 'That file is too big for the library. The limit is 25 MB.')
+      return setupHint(e)
+    }
+  },
+
+  /** Copies a chat file into the library on the server, so the phone does not send it twice. */
+  async copyToLibrary(chatPath: string, path: string): Promise<void> {
+    await call('/storage/v1/object/copy', { body: { bucketId: 'chat-files', sourceKey: chatPath, destinationBucket: 'library', destinationKey: path }, token: await accessToken() })
+  },
+
+  async downloadLibrary(path: string): Promise<Blob> {
+    const res = await request(`/storage/v1/object/authenticated/library/${path}`, { token: await accessToken() })
+    if (!res.ok) throw new ApiError(`http_${res.status}`, res.status === 400 || res.status === 404 ? 'This file is no longer available.' : 'Could not download the file.', res.status)
     return res.blob()
   },
 

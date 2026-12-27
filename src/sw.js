@@ -76,8 +76,9 @@ self.addEventListener('push', (event) => {
         body: d.body || '',
         tag: d.meeting || d.cid || 'kinspirit',
         renotify: true,
-        icon: '/icon-192.png',
-        badge: '/icon-192.png',
+        // the photo of whoever sent it; the app icon only when they have none
+        icon: d.icon || '/icon-192.png',
+        badge: '/badge-96.png',
         requireInteraction: d.call === true,
         data: { cid: d.cid, meeting: d.meeting },
       })

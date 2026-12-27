@@ -114,6 +114,12 @@ export async function deleteAccount(password: string): Promise<void> {
     const paths = await myFilePaths(s.user.id)
     for (let i = 0; i < paths.length; i += 100) await storage.remove('chat-files', paths.slice(i, i + 100))
     await storage.remove('avatars', [`${s.user.id}/avatar.jpg`]) // my public photo must not outlive me
+    // library files (if step-107.sql has not been run yet there is no library, and nothing to remove)
+    const shelf = await (await import('./shelf')).myShelfPaths().catch((e: unknown) => {
+      if (e instanceof ApiError && e.code === 'setup_missing') return []
+      throw e
+    })
+    for (let i = 0; i < shelf.length; i += 100) await storage.remove('library', shelf.slice(i, i + 100))
   } catch {
     throw new ApiError('files_not_removed', 'We could not remove your files from the server, so your account was not deleted. Check your internet and try again.')
   }
@@ -437,6 +443,13 @@ export async function sendMedia(m: {
   } catch (e) {
     if (e instanceof ApiError && e.code === '23505') return
     throw e
+  }
+  // A document also goes into the chat's library. The message is already sent, so this never fails it;
+  // anything missed is picked up when the library is next opened.
+  if (m.kind === 'file') {
+    void import('./shelf')
+      .then((s) => s.keepPosted({ id: m.id, conversation_id: m.conversation_id, file_path: path, file_name: m.name, file_size: m.file.size, file_type: type }))
+      .catch(() => undefined)
   }
 }
 

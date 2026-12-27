@@ -17,6 +17,10 @@ import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
+import androidx.core.content.pm.ShortcutInfoCompat;
+import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.io.InputStream;
@@ -49,7 +53,8 @@ public class KinMessagingService extends FirebaseMessagingService {
         Context ctx = getApplicationContext();
         makeChannels(ctx);
 
-        Bitmap large = badge(ctx, fetch(d.get("icon")));
+        Bitmap photo = fetch(d.get("icon"));
+        Bitmap large = badge(ctx, photo);
 
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (cid != null) open.setAction(Intent.ACTION_VIEW).setData(Uri.parse("https://kinspirit.vercel.app/?chat=" + Uri.encode(cid)));
@@ -70,6 +75,7 @@ public class KinMessagingService extends FirebaseMessagingService {
             .setPriority(call ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(false);
+        if (cid != null && !call && photo != null) asConversation(ctx, b, open, cid, title, body, photo);
         if (call) b.setTimeoutAfter(45000);
         if (Build.VERSION.SDK_INT < 26) {
             b.setSound(Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/" + (call ? "kin_ring" : "kin_message")));
@@ -80,6 +86,56 @@ public class KinMessagingService extends FirebaseMessagingService {
         } catch (SecurityException ignored) {
             // notifications not allowed
         }
+    }
+
+    /**
+     * A chat message is shown the way Android shows conversations: the sender's photo is the main picture.
+     * A plain large picture is tucked to the side (or hidden) on many phones, leaving only the app's logo.
+     */
+    private static void asConversation(Context ctx, NotificationCompat.Builder b, Intent open, String cid, String title, String body, Bitmap photo) {
+        // One-to-one titles are "@name"; group messages are "Group name" with "@name: text".
+        String sender = title;
+        String text = body;
+        boolean group = !title.startsWith("@");
+        if (group) {
+            int at = body.indexOf(": ");
+            if (!body.startsWith("@") || at < 0) return;
+            sender = body.substring(0, at);
+            text = body.substring(at + 2);
+        }
+        try {
+            IconCompat face = IconCompat.createWithAdaptiveBitmap(adaptive(photo));
+            Person from = new Person.Builder().setName(sender).setKey(cid + ":" + sender).setIcon(face).build();
+            ShortcutInfoCompat shortcut = new ShortcutInfoCompat.Builder(ctx, "chat-" + cid)
+                .setShortLabel(title)
+                .setIcon(face)
+                .setIntent(new Intent(open))
+                .setLongLived(true)
+                .setPerson(from)
+                .build();
+            ShortcutManagerCompat.pushDynamicShortcut(ctx, shortcut);
+            NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(new Person.Builder().setName("You").build())
+                .addMessage(text, System.currentTimeMillis(), from)
+                .setGroupConversation(group);
+            if (group) style.setConversationTitle(title);
+            b.setShortcutId(shortcut.getId()).setStyle(style);
+        } catch (Exception ignored) {
+            // the ordinary notification, with the photo at the side, is still shown
+        }
+    }
+
+    /** The photo with the margin Android trims from launcher-style pictures. */
+    private static Bitmap adaptive(Bitmap photo) {
+        int size = 216;
+        int inner = 144;
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        cv.drawColor(0xFFD8D6D7);
+        int s = Math.min(photo.getWidth(), photo.getHeight());
+        Rect src = new Rect((photo.getWidth() - s) / 2, (photo.getHeight() - s) / 2, (photo.getWidth() + s) / 2, (photo.getHeight() + s) / 2);
+        int pad = (size - inner) / 2;
+        cv.drawBitmap(photo, src, new Rect(pad, pad, pad + inner, pad + inner), new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
+        return out;
     }
 
     private static void makeChannels(Context ctx) {

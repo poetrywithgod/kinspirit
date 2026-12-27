@@ -4,7 +4,8 @@ import { listMediaMeta, type MediaMeta } from '../localdb'
 import { downloadToDevice, forgetMedia, getMediaBlob, useMediaIds } from '../mediaStore'
 import { fmtSize, shortWhen } from '../time'
 import { DocViewer } from './DocViewer'
-import { DotsIcon, FileIcon, SearchIcon } from './icons'
+import { DotsIcon, FileIcon, LibraryIcon, SearchIcon } from './icons'
+import { LibraryView } from './LibraryView'
 import '../files.css'
 
 type Sheet = { kind: 'menu' | 'delete'; item: MediaMeta } | null
@@ -20,6 +21,7 @@ export function FilesTab() {
   const [open, setOpen] = useState<MediaMeta | null>(null)
   const [sheet, setSheet] = useState<Sheet>(null)
   const [note, setNote] = useState('')
+  const [shelf, setShelf] = useState(false)
 
   useEffect(() => {
     let dead = false
@@ -58,6 +60,14 @@ export function FilesTab() {
   return (
     <section className="tab files-tab">
       <h1 className="tab-title">Files</h1>
+      <button type="button" className="shelf-entry" onClick={() => setShelf(true)}>
+        <LibraryIcon />
+        <span>
+          My library
+          <small>Your documents, private or public</small>
+        </span>
+      </button>
+      {shelf && <LibraryView scope={{ type: 'mine' }} onClose={() => setShelf(false)} />}
       <label className="search">
         <SearchIcon />
         <input type="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Search your files" aria-label="Search your files" value={q} onChange={(e) => setQ(e.target.value)} />

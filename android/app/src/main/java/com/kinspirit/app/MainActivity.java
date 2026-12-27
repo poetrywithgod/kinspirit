@@ -28,7 +28,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KinAudioPlugin.class);
         registerPlugin(KinUpdatePlugin.class);
         registerPlugin(KinSpeakerPlugin.class);
-        registerPlugin(KinReaderPlugin.class);
+        registerPlugin(KinMediaPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         KinSharePlugin.ingest(getApplicationContext(), getIntent());

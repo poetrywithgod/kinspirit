@@ -289,3 +289,16 @@ export const BookIcon = () => (
     <path d="M12 7v7M9.5 9.5h5" />
   </svg>
 )
+
+export const LibraryIcon = () => (
+  <svg {...base}>
+    <path d="M4 4h4v16H4zM10 4h4v16h-4zM16.2 4.8l3.8-.9 3 15.2-3.9.8z" transform="translate(-1.2 0)" />
+  </svg>
+)
+
+export const GlobeIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+  </svg>
+)

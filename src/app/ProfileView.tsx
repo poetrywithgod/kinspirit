@@ -9,6 +9,7 @@ import { Avatar } from './Avatar'
 import { BackIcon } from './icons'
 import { Lightbox } from './Lightbox'
 import { ReportSheet } from './ReportSheet'
+import { LibraryView } from './LibraryView'
 import { blockPerson, unblockPerson, useBlocks } from '../blocks'
 import { useBackClose } from '../backStack'
 
@@ -27,6 +28,7 @@ export function ProfileView({
   const [bio, setBio] = useState<string | null>(null)
   const [photo, setPhoto] = useState(false)
   const [report, setReport] = useState(false)
+  const [shelf, setShelf] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -116,6 +118,11 @@ export function ProfileView({
         {!person.avatar_url && <p className="muted">No profile photo yet</p>}
         {bio && <p className="profile-bio">{bio}</p>}
         {joined && <p className="muted">On Kinspirit since {joined}</p>}
+        {!blocked && (
+          <button type="button" className="btn btn-quiet profile-add" onClick={() => setShelf(true)}>
+            {me === person.id ? 'My library' : 'Library'}
+          </button>
+        )}
         {me !== person.id && !blocked && (
           <div className="profile-actions">
             <button type="button" className="btn profile-action" disabled={!!opening} onClick={() => void go(false)}>
@@ -195,6 +202,7 @@ export function ProfileView({
           </div>
         </div>
       )}
+      {shelf && <LibraryView scope={me === person.id ? { type: 'mine' } : { type: 'person', person }} onClose={() => setShelf(false)} />}
       {report && <ReportSheet person={person} onClose={() => setReport(false)} />}
       {photo && person.avatar_url && <Lightbox src={person.avatar_url} name={`@${person.username}`} onClose={() => setPhoto(false)} />}
     </div>

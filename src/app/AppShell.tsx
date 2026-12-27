@@ -23,6 +23,8 @@ import { AudioTab } from './AudioTab'
 import { FilesTab } from './FilesTab'
 import { MiniPlayer } from './MiniPlayer'
 import { stop } from '../player'
+import { stopReading } from '../listenStore'
+import { ReadingMini } from './ReadingMini'
 import { stopVoice } from '../voice'
 import { leaveCall, resumeCall } from '../call'
 import { hasShared, takeShared } from '../share'
@@ -67,6 +69,7 @@ function Shell({
 }) {
   const onLogout = () => {
     stop()
+    stopReading()
     stopVoice()
     leaveCall()
     logout()
@@ -398,6 +401,7 @@ export function AppShell(props: {
   return (
     <>
       <Shell {...props} />
+      <ReadingMini />
       <CallLayer />
       <IncomingLayer />
       <PushPrompt />

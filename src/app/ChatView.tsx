@@ -17,7 +17,7 @@ import { ReportSheet } from './ReportSheet'
 import { QUICK_REACTIONS, STICKER_GROUPS } from '../stickers'
 import { splitScripture } from '../bible/verses'
 import { chatReceipts, listReactions, reactTo, usernamesFor, type Reaction, type Receipts } from '../api'
-import { TicksIcon } from './icons'
+import { TicksIcon, LibraryIcon } from './icons'
 import { useBlocks } from '../blocks'
 import { dataSaver } from '../dataSaver'
 import { downloadAudio, keepOwnAudio, useLibrary } from '../library'
@@ -38,6 +38,7 @@ import { getAudioBlob } from '../localdb'
 import { startRecording, type Recording } from '../recorder'
 import { keepOwnVoice, useVoiceIds } from '../voice'
 import { GroupInfo } from './GroupInfo'
+import { LibraryView } from './LibraryView'
 import { PatternLayer } from '../PatternLayer'
 import { clock, fmtDur } from '../time'
 import { usePolling } from '../usePolling'
@@ -143,6 +144,7 @@ export function ChatView({
     }
   }
   const [info, setInfo] = useState(false)
+  const [shelf, setShelf] = useState(false)
   const [names, setNames] = useState<Map<string, string>>(new Map())
   const [amAdmin, setAmAdmin] = useState(false)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
@@ -952,6 +954,9 @@ export function ChatView({
             <span className="chat-name">{chat.name}</span>
           </button>
         )}
+        <button type="button" className="icon-btn" aria-label="Library of this chat" onClick={() => setShelf(true)}>
+          <LibraryIcon />
+        </button>
         <button type="button" className="icon-btn" aria-label="Search in this chat" aria-expanded={searching} onClick={() => setSearching((v) => !v)}>
           <SearchIcon />
         </button>
@@ -974,6 +979,8 @@ export function ChatView({
           <PhoneIcon />
         </button>
       </header>
+
+      {shelf && <LibraryView scope={{ type: 'chat', id: chat.id, name: chat.name, group: isGroup }} onClose={() => setShelf(false)} />}
 
       {searching && <ChatSearch chatId={chat.id} who={who} onPick={(m) => void openResult(m)} onClose={() => setSearching(false)} />}
 

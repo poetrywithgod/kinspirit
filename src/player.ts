@@ -3,6 +3,7 @@ import { amrToWav, looksLikeAmr, wavSeconds } from './amr'
 import { useSyncExternalStore } from 'react'
 import { fixDuration } from './library'
 import { getAudioBlob, listAudio, type AudioMeta } from './localdb'
+import { hideMedia, mediaPosition, registerMedia, showMedia } from './mediaControls'
 import { withAudioType } from './mime'
 
 export type Track = { id: string; title: string; artist: string }
@@ -38,6 +39,14 @@ function set(p: Partial<PlayerState> & { time?: number }) {
   if (!Object.keys(rest).length) return
   state = { ...state, ...rest }
   subs.forEach((f) => f())
+  if ('playing' in rest || 'index' in rest || 'duration' in rest || 'loading' in rest) publish()
+}
+
+/** Keeps the phone's media notification in step with the player. */
+function publish() {
+  const t = state.queue[state.index]
+  if (!t) return hideMedia('audio')
+  showMedia('audio', { title: t.title, subtitle: t.artist, playing: state.playing, duration: state.duration, position: clock })
 }
 
 // The playing time ticks several times a second. It lives in its own small store so only the progress
@@ -103,31 +112,19 @@ function audio(): HTMLAudioElement {
 }
 
 function syncPosition() {
-  if (!('mediaSession' in navigator) || !el || !Number.isFinite(el.duration) || el.duration <= 0) return
-  try {
-    navigator.mediaSession.setPositionState({ duration: el.duration, position: Math.min(el.currentTime, el.duration), playbackRate: 1 })
-  } catch {
-    // some browsers reject odd values
-  }
+  if (el && Number.isFinite(el.duration) && el.duration > 0) mediaPosition('audio', el.duration, el.currentTime)
 }
 
 function setupMediaSession() {
-  if (!('mediaSession' in navigator)) return
-  const ms = navigator.mediaSession
-  const on = (a: MediaSessionAction, f: MediaSessionActionHandler) => {
-    try {
-      ms.setActionHandler(a, f)
-    } catch {
-      // not supported here
-    }
-  }
-  on('play', () => void toggle(true))
-  on('pause', () => void toggle(false))
-  on('previoustrack', () => void prev())
-  on('nexttrack', () => next(false))
-  on('seekto', (d) => d.seekTime !== undefined && seek(d.seekTime))
-  on('seekbackward', (d) => seek((el?.currentTime ?? 0) - (d.seekOffset ?? 10)))
-  on('seekforward', (d) => seek((el?.currentTime ?? 0) + (d.seekOffset ?? 10)))
+  registerMedia('audio', {
+    play: () => void toggle(true),
+    pause: () => void (state.playing && toggle(false)),
+    next: () => next(false),
+    prev: () => void prev(),
+    stop: () => stop(),
+    seek: (t) => seek(t),
+    position: () => el?.currentTime ?? 0,
+  })
 }
 
 async function load(index: number, autoplay = true) {
@@ -160,9 +157,6 @@ async function load(index: number, autoplay = true) {
   if (objectUrl) URL.revokeObjectURL(objectUrl)
   objectUrl = URL.createObjectURL(blob)
   a.src = objectUrl
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: 'Kinspirit' })
-  }
   set({ loading: false })
   if (autoplay)
     await a.play().catch((e: unknown) => {
@@ -243,6 +237,7 @@ export function seek(t: number) {
   if (!Number.isFinite(a.duration)) return
   a.currentTime = Math.max(0, Math.min(t, a.duration))
   set({ time: a.currentTime })
+  publish()
 }
 
 export const toggleShuffle = () => set({ shuffle: !state.shuffle })
@@ -257,7 +252,7 @@ export function stop() {
   }
   if (objectUrl) URL.revokeObjectURL(objectUrl)
   objectUrl = ''
-  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null
+  hideMedia('audio')
   set({ queue: [], index: -1, playing: false, loading: false, prep: -1, time: 0, duration: 0, error: '' })
 }
 
@@ -279,9 +274,7 @@ export function forget(id: string) {
 
 export function renameInQueue(id: string, title: string) {
   set({ queue: state.queue.map((t) => (t.id === id ? { ...t, title } : t)) })
-  if (state.queue[state.index]?.id === id && 'mediaSession' in navigator && navigator.mediaSession.metadata) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title, artist: state.queue[state.index].artist, album: 'Kinspirit' })
-  }
+  if (state.queue[state.index]?.id === id) publish()
 }
 
 export function usePlayer(): PlayerState {
