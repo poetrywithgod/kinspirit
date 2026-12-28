@@ -38,13 +38,20 @@ function useDocBack(onClose: () => void) {
   return onClose
 }
 
-function Problem({ text, onSave }: { text: string; onSave: () => void }) {
+function Problem({ text, onSave, detail, onRetry, retryLabel = 'Try again' }: { text: string; onSave: () => void; detail?: string; onRetry?: () => void; retryLabel?: string }) {
   return (
     <div className="docv-msg" role="alert">
       <p>{text}</p>
+      {onRetry && (
+        <button type="button" className="docv-save" onClick={onRetry}>
+          {retryLabel}
+        </button>
+      )}
       <button type="button" className="docv-save" onClick={onSave}>
         <DownloadIcon /> Save to your phone
       </button>
+      {/* So a screenshot from a user tells us what actually went wrong. */}
+      {detail && <small>{detail}</small>}
     </div>
   )
 }
@@ -185,7 +192,8 @@ function PdfBody({
   // The opened PDF is shared with the voice: it is only thrown away when both are finished with it.
   const hold = useRef<() => () => void>(() => () => undefined)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
-  const [err, setErr] = useState(false)
+  const [err, setErr] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [ask, setAsk] = useState<{ answer: (p: string) => void; wrong: boolean } | null>(null)
   const [pwText, setPwText] = useState('')
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
@@ -216,12 +224,16 @@ function PdfBody({
       hold.current = retain
       setAsk(null)
       setDoc(h.doc)
-    })().catch(() => !dead && setErr(true))
+    })().catch((e: unknown) => {
+      if (dead) return
+      const { name: kind, message } = (e ?? {}) as { name?: string; message?: string }
+      setErr(`${kind || 'Error'}: ${message || String(e)}`.slice(0, 160))
+    })
     return () => {
       dead = true
       letGo?.()
     }
-  }, [blob])
+  }, [blob, attempt])
 
   useEffect(() => {
     if (!root) return
@@ -290,7 +302,16 @@ function PdfBody({
     setCur(p)
   }
 
-  if (err) return <Problem text={FAILED} onSave={onSave} />
+  if (err) {
+    const retry = () => {
+      setErr('')
+      setAttempt((n) => n + 1)
+    }
+    // The website was updated while this copy was open, so the reader's files are no longer there. Only a reload helps.
+    if (/dynamically imported module|importing a module script failed/i.test(err))
+      return <Problem text="Kinspirit was updated. Reload to read this file." onSave={onSave} detail={err} onRetry={() => window.location.reload()} retryLabel="Reload" />
+    return <Problem text={FAILED} onSave={onSave} detail={err} onRetry={retry} />
+  }
   if (ask) {
     return (
       <form
