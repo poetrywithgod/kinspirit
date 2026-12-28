@@ -1,3 +1,4 @@
+import { useDrag } from '../useDrag'
 import { Avatar } from './Avatar'
 import { HangupIcon, MicIcon, MicOffIcon, PhoneIcon, VideoIcon } from './icons'
 
@@ -21,8 +22,20 @@ export function FloatingCall({ label, sub, people, video, onOpen, micOn, canSpea
 }) {
   const shown = people.slice(0, 3)
   const more = people.length - shown.length
+  // Can be dragged anywhere; pushed past a side edge it shrinks to a bubble (the same as the reading bar).
+  const drag = useDrag('kin-float-call-spot', 430)
+  const moved = drag.style ? ' moved' : ''
+  if (drag.docked) {
+    return (
+      <div className={`float-call docked${moved}`} role="group" aria-label={label} style={drag.style} {...drag.handlers}>
+        <button type="button" className="float-btn live" aria-label="Show the call bar" onClick={drag.open}>
+          {video ? <VideoIcon /> : <PhoneIcon />}
+        </button>
+      </div>
+    )
+  }
   return (
-    <div className="float-call" role="group" aria-label={label}>
+    <div className={`float-call${moved}`} role="group" aria-label={label} style={drag.style} {...drag.handlers}>
       {onMic ? (
         <button type="button" className={`float-btn${micOn ? '' : ' off'}`} aria-label={micOn ? 'Mute yourself' : 'Unmute yourself'} disabled={!canSpeak} onClick={onMic}>
           {micOn ? <MicIcon /> : <MicOffIcon />}

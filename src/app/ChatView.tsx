@@ -377,9 +377,18 @@ export function ChatView({
       if (part[0] !== '@') return part
       const n = part.slice(1).toLowerCase()
       return mentionNames.has(n) ? (
-        <span key={i} className={`mention${n === myName.toLowerCase() ? ' me' : ''}`}>
+        <button
+          key={i}
+          type="button"
+          className={`mention${n === myName.toLowerCase() ? ' me' : ''}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            const id = [...names].find(([, name]) => name.toLowerCase() === n)?.[0]
+            if (id) openSender(id)
+          }}
+        >
           {part}
-        </span>
+        </button>
       ) : (
         part
       )

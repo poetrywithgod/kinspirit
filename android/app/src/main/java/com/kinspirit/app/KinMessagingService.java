@@ -59,7 +59,8 @@ public class KinMessagingService extends FirebaseMessagingService {
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (cid != null) open.setAction(Intent.ACTION_VIEW).setData(Uri.parse("https://kinspirit.vercel.app/?chat=" + Uri.encode(cid)));
         else if (d.get("meeting") != null) open.setAction(Intent.ACTION_VIEW).setData(Uri.parse("https://kinspirit.vercel.app/m/" + Uri.encode(d.get("meeting"))));
-        int id = (cid != null ? cid : title + body).hashCode();
+        // A mention keeps its own notification, so later messages do not cover it.
+        int id = (cid != null ? cid + ("true".equals(d.get("mention")) ? "-mention" : "") : title + body).hashCode();
         PendingIntent pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, call ? "kin_calls" : "kin_messages")

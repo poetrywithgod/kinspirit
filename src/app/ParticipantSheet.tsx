@@ -74,8 +74,8 @@ export function ParticipantSheet({
     onClose()
   }
 
-  // Hosts are protected from other hosts here, the same way "Mute all" skips them.
-  const hostTools = iAmHost && !me && !unknown && !direct && !p.host
+  // A host can mute anyone (it can be undone), but cannot remove another host.
+  const hostTools = iAmHost && !me && !unknown && !direct
 
   return (
     <>
@@ -96,7 +96,6 @@ export function ParticipantSheet({
               {me ? ' (you)' : ''}
             </p>
             <p className="psheet-tags">
-              {p.host && <span className="role small">Host</span>}
               {p.muted ? <span className="role small away">Mic off</span> : p.speaking ? <span className="role small">Talking</span> : null}
               {p.away && <span className="role small away">In another app</span>}
               {isFriend === true && <span className="role small">Friend</span>}
@@ -146,6 +145,7 @@ export function ParticipantSheet({
                 </button>
               )}
               {hostTools &&
+                !p.host &&
                 (confirm ? (
                   <div className="psheet-confirm">
                     <p className="muted">Remove @{p.name} from this call? They can join again if they have the call.</p>

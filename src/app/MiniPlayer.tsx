@@ -1,5 +1,5 @@
-import { currentTrack, next, toggle, usePlayer, usePlayerTime } from '../player'
-import { NextIcon, PauseIcon, PlayIcon } from './icons'
+import { currentTrack, next, stop, toggle, usePlayer, usePlayerTime } from '../player'
+import { CloseIcon, NextIcon, PauseIcon, PlayIcon } from './icons'
 
 /** Slim player bar shown on every screen while something is loaded. */
 export function MiniPlayer({ onOpen }: { onOpen?: () => void }) {
@@ -17,6 +17,9 @@ export function MiniPlayer({ onOpen }: { onOpen?: () => void }) {
       </button>
       <button type="button" className="icon-btn" aria-label="Next track" onClick={() => next(false)}>
         <NextIcon />
+      </button>
+      <button type="button" className="icon-btn" aria-label="Close the player" onClick={stop}>
+        <CloseIcon />
       </button>
       <MiniBar duration={p.duration} />
     </div>

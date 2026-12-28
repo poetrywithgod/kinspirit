@@ -74,7 +74,8 @@ self.addEventListener('push', (event) => {
       if (!d.test && !d.meeting && !ios && open.some((c) => c.visibilityState === 'visible' && c.focused)) return
       await self.registration.showNotification(d.title || 'Kinspirit', {
         body: d.body || '',
-        tag: d.meeting || d.cid || 'kinspirit',
+        // a mention keeps its own notification, so later messages do not cover it
+        tag: d.meeting || (d.mention ? d.cid + '-mention' : d.cid) || 'kinspirit',
         renotify: true,
         // the photo of whoever sent it; the app icon only when they have none
         icon: d.icon || '/icon-192.png',

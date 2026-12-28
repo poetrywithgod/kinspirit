@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
 import { decodeVerseMsg, encodeVerseText, type Shown } from './bible/verses'
-import { ApiError, type CallPass, answerCall, callIsVideo, callSetVideo, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster } from './api'
+import { ApiError, type CallPass, answerCall, callIsVideo, callSetVideo, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster, callCommand, callCommandsSince } from './api'
 import { CallRoom, isDenied, warmCall } from './callRoom'
 import type { Wire } from './callWire'
 import { addLocalAudio } from './library'
@@ -174,6 +174,45 @@ function stopBeat() {
   if (cid) void callLeave(cid).catch(() => undefined)
 }
 
+// Host commands also come through the database (see hostAction). Asked every few seconds in a group call or meeting.
+let cmdTimer = 0
+let wireCmdAt = 0 // when a command last came through call messaging, so the same one is not applied twice
+function startCommands(cid: string) {
+  window.clearInterval(cmdTimer)
+  let after = -1
+  let busy = false
+  const ask = async () => {
+    if (busy) return
+    busy = true
+    try {
+      const rows = (await callCommandsSince(cid, after)) ?? []
+      if (st.phase === 'live' && st.cid === cid) {
+        for (const c of rows) {
+          after = Math.max(after, Number(c.id))
+          if (Date.now() - wireCmdAt < 8000) continue
+          if (c.kind === 'mute' || c.kind === 'mute_all') muteMe()
+          else if (c.kind === 'lock') applyLock(true)
+          else if (c.kind === 'unlock') applyLock(false)
+        }
+      }
+    } catch {
+      /* offline, or the database is not updated yet: call messaging still works */
+    }
+    busy = false
+  }
+  void ask()
+  cmdTimer = window.setInterval(() => void ask(), 3000)
+}
+
+/** A host switched my microphone off. I can switch it on again unless microphones are locked. */
+function muteMe() {
+  const r = room
+  if (!r || (!micWanted && !r.micOn)) return
+  micWanted = false
+  void r.setMic(false).then(refresh).catch(() => undefined)
+  set({ notice: 'A host muted you.' })
+}
+
 function refresh() {
   if (!room) return
   window.clearTimeout(refreshTimer)
@@ -245,6 +284,8 @@ function cleanup(reason = '') {
   rejoining = false
   rosterAt = 0
   stopBeat()
+  window.clearInterval(cmdTimer)
+  wireCmdAt = 0
   forgetCall()
   void wake?.release().catch(() => {})
   wake = null
@@ -361,15 +402,13 @@ function onWire(r: CallRoom, from: string, m: Wire, direct: boolean) {
   }
   if (m.k === 'rec') return set({ recording: m.on, recordingBy: m.on ? (nameOf(from) ?? 'The host') : '' })
   // Host commands (the sender is already checked to be a host).
-  if (m.k === 'lock') return applyLock(m.on)
+  if (m.k === 'lock') {
+    wireCmdAt = Date.now()
+    return applyLock(m.on)
+  }
   if (m.k === 'mute_all' || (m.k === 'mute' && direct)) {
-    if (st.role === 'host') return
-    if (micWanted || r.micOn) {
-      micWanted = false
-      void r.setMic(false).then(refresh).catch(() => undefined)
-      set({ notice: 'A host muted you.' })
-    }
-    return
+    wireCmdAt = Date.now()
+    return muteMe() // other hosts too: they can simply unmute
   }
   if (m.k === 'remove' && direct) cleanup('You were removed from the call.')
   if (m.k === 'end') cleanup('The host ended the call.')
@@ -377,6 +416,7 @@ function onWire(r: CallRoom, from: string, m: Wire, direct: boolean) {
 
 /** Microphones locked or unlocked by a host. While locked only hosts can speak, show or share. */
 function applyLock(on: boolean) {
+  if (st.locked === on) return
   const host = st.role === 'host'
   set({ locked: on, canSpeak: !on || host })
   if (!room || host) return
@@ -535,6 +575,7 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
     }
     rememberCall()
     startBeat(chat.id)
+    if (!st.direct) startCommands(chat.id)
     refresh()
     if (st.isCaller) watchCall()
     else if (st.direct && st.callId) watchEnded()
@@ -856,19 +897,27 @@ export async function hostAction(action: 'mute_all' | 'lock_all' | 'unlock_all' 
   if (!st.cid || st.role !== 'host') return
   try {
     await callHost(st.cid, action, identity) // the server checks that I am a host, remembers the lock and removes people
+    // Also leave the command in the database, for anyone call messaging cannot reach.
+    let saved = false
+    if (action !== 'remove') {
+      try {
+        await callCommand(st.cid, action === 'lock_all' ? 'lock' : action === 'unlock_all' ? 'unlock' : action, identity)
+        saved = true
+      } catch {
+        /* database not updated yet */
+      }
+    }
     // The server has agreed; now tell the others in the call (they only obey messages from hosts).
     const r = room
     if (r) {
       try {
         if (action === 'mute_all') await r.send({ k: 'mute_all' })
-        else if (action === 'lock_all') {
-          await r.send({ k: 'lock', on: true })
-          await r.send({ k: 'mute_all' })
-        } else if (action === 'unlock_all') await r.send({ k: 'lock', on: false })
+        else if (action === 'lock_all') await r.send({ k: 'lock', on: true }) // locking mutes everyone who is not a host
+        else if (action === 'unlock_all') await r.send({ k: 'lock', on: false })
         else if (identity && action === 'mute') await r.sendTo(identity, { k: 'mute' })
         else if (identity && action === 'remove') await r.sendTo(identity, { k: 'remove' })
       } catch {
-        if (action !== 'remove') return set({ notice: 'Could not reach everyone in the call. Try again.' })
+        if (action !== 'remove' && !saved) return set({ notice: 'Could not reach everyone in the call. Try again.' })
       }
     }
     if (action === 'lock_all') set({ locked: true })

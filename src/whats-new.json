@@ -1,11 +1,12 @@
 {
-  "id": "106",
+  "id": "110",
   "title": "What's new in Kinspirit",
   "items": [
-    "Your messages stay on your phone, even after an update or with no internet. Scroll up for older ones.",
-    "New group members can read the last 200 messages.",
-    "A floating call bar at the top: mute, leave, or join a group call with one tap.",
-    "Tidier emoji reactions.",
-    "New video call button. Tap a picture to make it big, drag the small one, and flip your camera."
+    "Group admins: Mute all and Mute now reach everyone in the call.",
+    "Drag the floating call bar anywhere, or push it to the side to make it a bubble.",
+    "Get told when someone @mentions you. Tap a name in a message to see their profile.",
+    "Close the audio player when you are done with it.",
+    "Notifications now show the Kinspirit logo.",
+    "PDFs open reliably."
   ]
 }

@@ -56,7 +56,7 @@ async function sendFcm(token: string, payload: string, urgent: boolean, newApp: 
   // New app ("fcm2"): data-only, the app builds the notification (sender's picture + Kinspirit badge + sound).
   // Older app ("fcm"): a ready-made notification, which is all that version can show while it is closed.
   const message = newApp
-    ? { token, data, android: { priority: 'HIGH', ttl: urgent ? '45s' : '86400s', collapse_key: data.cid || undefined } }
+    ? { token, data, android: { priority: 'HIGH', ttl: urgent ? '45s' : '86400s', collapse_key: data.mention ? undefined : data.cid || undefined } }
     : {
         token,
         notification: { title: data.title, body: data.body },
@@ -64,7 +64,7 @@ async function sendFcm(token: string, payload: string, urgent: boolean, newApp: 
         android: {
           priority: 'HIGH',
           ttl: urgent ? '45s' : '86400s',
-          collapse_key: data.cid || undefined,
+          collapse_key: data.mention ? undefined : data.cid || undefined,
           notification: { channel_id: call ? 'kin_calls' : 'kin_messages', sound: call ? 'kin_ring.wav' : 'kin_message.wav', default_vibrate_timings: true },
         },
       }
@@ -208,7 +208,7 @@ Deno.serve(async (req) => {
     const to = (members ?? []).map((x) => x.user_id).filter((id) => !blocked.has(id))
     if (!to.length) return json({ ok: true, step: 'nobody' })
 
-    const { data: subs } = await sb.from('push_subscriptions').select('endpoint, p256dh, auth').in('user_id', to)
+    const { data: subs } = await sb.from('push_subscriptions').select('endpoint, p256dh, auth, user_id').in('user_id', to)
     if (!subs?.length) return json({ ok: true, step: 'no-devices' })
 
     const who = '@' + (sender?.username ?? 'someone')
@@ -223,14 +223,28 @@ Deno.serve(async (req) => {
       : m.kind === 'file' ? '📄 ' + (m.file_name ?? 'File')
       : String(m.body ?? '').slice(0, 120)
     const group = convo?.kind === 'group'
-    const payload = JSON.stringify({
-      title: isCall ? `${who} is calling` : group ? (convo?.title ?? 'Group') : who,
-      body: group && !isCall ? `${who}: ${what}` : isCall ? (group ? (convo?.title ?? 'Group call') : 'Kinspirit call') : what,
-      cid: m.conversation_id,
-      call: isCall,
-      icon: sender?.avatar_url ?? '',
-    })
-    const r = await sendAll(sb, subs, payload, isCall)
+    const payloadFor = (mention: boolean) =>
+      JSON.stringify({
+        title: isCall ? `${who} is calling` : group ? (convo?.title ?? 'Group') : who,
+        body: group && !isCall ? `${who}: ${mention ? '@ mentioned you: ' : ''}${what}` : isCall ? (group ? (convo?.title ?? 'Group call') : 'Kinspirit call') : what,
+        cid: m.conversation_id,
+        call: isCall,
+        icon: sender?.avatar_url ?? '',
+        ...(mention ? { mention: true } : {}),
+      })
+
+    // Who did the message @name? Only in groups, and only members of this group (they are the only ones in `to`).
+    let mentioned = new Set<string>()
+    const tags = group && !isCall ? [...String(m.body ?? '').matchAll(/(?<![\w@.])@([a-zA-Z0-9_]{3,20})/g)].map((x) => x[1].toLowerCase()) : []
+    if (tags.length) {
+      const { data: named } = await sb.from('profiles').select('id, username').in('id', to)
+      mentioned = new Set((named ?? []).filter((n) => tags.includes(String(n.username).toLowerCase())).map((n) => n.id))
+    }
+    const mine = (s: Sub & { user_id?: string }) => mentioned.has(s.user_id ?? '')
+    const all = subs as (Sub & { user_id?: string })[]
+    const plain = await sendAll(sb, all.filter((s) => !mine(s)), payloadFor(false), isCall)
+    const tagged = await sendAll(sb, all.filter(mine), payloadFor(true), false)
+    const r = { sent: plain.sent + tagged.sent, failed: [...plain.failed, ...tagged.failed] }
     console.log('push', m.id, 'devices', subs.length, 'sent', r.sent, 'failed', r.failed.length)
     return json({ ok: true, step: 'sent', devices: subs.length, ...r })
   } catch (e) {

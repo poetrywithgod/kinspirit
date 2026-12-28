@@ -346,7 +346,6 @@ export function CallLayer() {
                   {p.me ? ' (you)' : ''}
                 </span>
                 <span className="card-tags">
-                  {p.host && <span className="role small">Host</span>}
                   {p.away && <span className="role small away">In another app</span>}
                   {p.speaking && !p.muted && <span className="talking">Talking</span>}
                 </span>

@@ -11,6 +11,8 @@ type Hooks = Record<string, (...a: any[]) => any>
 let rooms: any[] = []
 let passFor: () => any
 let callHostMock: ReturnType<typeof vi.fn>
+let commandMock: ReturnType<typeof vi.fn>
+let queued: { id: number; kind: string }[] = []
 
 class FakeRoom {
   me: string
@@ -75,6 +77,8 @@ class FakeRoom {
 async function load() {
   vi.resetModules()
   callHostMock = vi.fn(async () => ({ ok: true }))
+  commandMock = vi.fn(async () => undefined)
+  queued = []
   passFor = () => ({ app: 'A', channel: `kin-${CHAT}`, uid: 2, token: 'T', me: ME, name: 'me_user', role: 'member', locked: false, hosts: [HOST] })
   class ApiError extends Error {
     status?: number
@@ -91,6 +95,8 @@ async function load() {
     usernamesFor: vi.fn(async (ids: string[]) => new Map(ids.map((i) => [i, i === HOST ? 'hostess' : i === BOB ? 'bob' : 'someone']))),
     inviteToCall: vi.fn(),
     callHost: callHostMock,
+    callCommand: commandMock,
+    callCommandsSince: vi.fn(async (_cid: string, after: number) => (after < 0 ? [{ id: 0, kind: 'start' }] : queued.filter((q) => q.id > after))),
     callPass: vi.fn(async () => passFor()),
     screenPass: vi.fn(),
     callRow: vi.fn(async () => null),
@@ -222,13 +228,14 @@ describe('what hosts can make happen', () => {
     expect(r.setMic).not.toHaveBeenCalled()
     c.leaveCall()
   })
-  it('hosts are not muted by "mute for everyone"', async () => {
+  it('other hosts are muted by "mute for everyone" too (they can unmute)', async () => {
     const c = await load()
     const r = await join(c, { role: 'host', hosts: [ME, HOST] })
     r.mic = true
     r.setMic.mockClear()
     r.hooks.onMessage(HOST, { k: 'mute_all' }, false)
-    expect(r.setMic).not.toHaveBeenCalled()
+    await flush()
+    expect(r.setMic).toHaveBeenCalledWith(false)
     c.leaveCall()
   })
   it('remove: leaves the call with a message (only when sent to me)', async () => {
@@ -256,7 +263,7 @@ describe('host buttons', () => {
     const r = await join(c, { role: 'host', hosts: [ME] })
     await c.hostAction('lock_all')
     expect(callHostMock).toHaveBeenCalledWith(CHAT, 'lock_all', undefined)
-    expect(r.sent).toEqual([{ k: 'lock', on: true }, { k: 'mute_all' }])
+    expect(r.sent).toEqual([{ k: 'lock', on: true }])
     expect(c.getCall().locked).toBe(true)
     await c.hostAction('unlock_all')
     expect(r.sent.at(-1)).toEqual({ k: 'lock', on: false })
@@ -291,10 +298,57 @@ describe('host buttons', () => {
   })
   it('says so when the others cannot be reached', async () => {
     const c = await load()
+    commandMock.mockRejectedValueOnce(new Error('database not updated'))
     const r = await join(c, { role: 'host', hosts: [ME] })
     r.failSend = true
     await c.hostAction('mute_all')
     expect(c.getCall().notice).toBe('Could not reach everyone in the call. Try again.')
+    c.leaveCall()
+  })
+})
+
+describe('host commands through the database (call messaging down)', () => {
+  const tick = () => vi.advanceTimersByTimeAsync(3100)
+  afterEach(() => void vi.useRealTimers())
+
+  it('a mute waiting in the database is applied once', async () => {
+    const c = await load()
+    vi.useFakeTimers()
+    await c.joinCall({ id: CHAT, name: 'Group', kind: 'group' })
+    const r = rooms.at(-1)
+    await tick()
+    r.mic = true
+    r.setMic.mockClear()
+    queued = [{ id: 1, kind: 'mute_all' }]
+    await tick()
+    expect(r.setMic).toHaveBeenCalledWith(false)
+    r.mic = true // unmuted again by hand
+    r.setMic.mockClear()
+    await tick()
+    expect(r.setMic).not.toHaveBeenCalled()
+    c.leaveCall()
+  })
+
+  it('lock and unlock arrive too', async () => {
+    const c = await load()
+    vi.useFakeTimers()
+    await c.joinCall({ id: CHAT, name: 'Group', kind: 'group' })
+    queued = [{ id: 1, kind: 'lock' }]
+    await tick()
+    expect(c.getCall().canSpeak).toBe(false)
+    queued = [{ id: 2, kind: 'unlock' }]
+    await tick()
+    expect(c.getCall().canSpeak).toBe(true)
+    c.leaveCall()
+  })
+
+  it('a host is not told "could not reach" when the database took the command', async () => {
+    const c = await load()
+    const r = await join(c, { role: 'host', hosts: [ME] })
+    r.failSend = true
+    await c.hostAction('mute', BOB)
+    expect(commandMock).toHaveBeenCalledWith(CHAT, 'mute', BOB)
+    expect(c.getCall().notice).toBe('Muted.')
     c.leaveCall()
   })
 })

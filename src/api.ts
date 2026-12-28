@@ -681,6 +681,10 @@ export const callStatus = (cid: string) =>
 export const callHost = (cid: string, action: 'mute_all' | 'lock_all' | 'unlock_all' | 'remove' | 'mute' | 'end', identity?: string) =>
   functions.invoke<{ ok: boolean }>('agora-token', { action, cid, identity })
 
+// ---- host commands through the database (step 110), so they arrive even when call messaging is down ----
+export const callCommand = async (cid: string, kind: 'mute' | 'mute_all' | 'lock' | 'unlock', target?: string) =>
+  void (await db.rpc<unknown>('call_command', { cid, kind, target: target ?? null }))
+export const callCommandsSince = (cid: string, after_id: number) => db.rpc<{ id: number; kind: string }[] | null>('call_commands_since', { cid, after_id })
 
 // ---- edit and delete ----
 export const editMessage = async (mid: string, body: string) =>

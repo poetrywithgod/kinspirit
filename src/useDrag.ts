@@ -28,7 +28,7 @@ function load(key: string): Spot | null {
   }
 }
 
-export function useDrag(key: string) {
+export function useDrag(key: string, maxWidth = 520) {
   const [spot, setSpot] = useState<Spot | null>(() => load(key))
   const [live, setLive] = useState<{ x: number; y: number } | null>(null)
   const [, redraw] = useState(0)
@@ -96,7 +96,7 @@ export function useDrag(key: string) {
   if (live) style = { left: live.x, top: live.y, right: 'auto', margin: 0 }
   else if (spot) {
     const vw = window.innerWidth
-    const w = docked ? BUBBLE : Math.min(520, vw - EDGE * 2)
+    const w = docked ? BUBBLE : Math.min(maxWidth, vw - EDGE * 2)
     const x = docked === 'left' ? EDGE : docked === 'right' ? vw - BUBBLE - EDGE : clamp(spot.x, EDGE, vw - w - EDGE)
     style = { left: x, top: clamp(spot.y, EDGE, window.innerHeight - 66 - EDGE), right: 'auto', margin: 0 }
   }
