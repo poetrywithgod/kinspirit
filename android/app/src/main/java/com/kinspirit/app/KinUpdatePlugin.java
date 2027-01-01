@@ -98,6 +98,36 @@ public class KinUpdatePlugin extends Plugin {
         });
     }
 
+    /**
+     * The newest release's tag (like v57), read from where GitHub's "latest release" page points.
+     * Unlike GitHub's API it has no hourly limit, which phones on a shared mobile network can use up.
+     */
+    @PluginMethod
+    public void latest(final PluginCall call) {
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(ALLOWED + "latest").openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(10000);
+                    c.setInstanceFollowRedirects(false);
+                    c.setRequestMethod("HEAD");
+                    String to = c.getHeaderField("Location");
+                    if (to == null || !to.startsWith(ALLOWED + "tag/")) throw new Exception("no release");
+                    JSObject r = new JSObject();
+                    r.put("tag", to.substring((ALLOWED + "tag/").length()));
+                    call.resolve(r);
+                } catch (Exception e) {
+                    call.reject("Could not check for updates.", "check_failed");
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        });
+    }
+
     @PluginMethod
     public void install(PluginCall call) {
         Context ctx = getContext();

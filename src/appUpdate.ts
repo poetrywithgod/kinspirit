@@ -2,6 +2,7 @@
 // Every Android build is published as a GitHub release (tag v<build number>, file kinspirit.apk, notes as JSON in the body).
 // The app asks GitHub which releases exist, compares with its own build number and decides what to show.
 import { Capacitor } from '@capacitor/core'
+import { latestBuild } from './nativeUpdate'
 import notesText from './whats-new.json?raw'
 
 export const REPO = 'poetrywithgod/kinspirit'
@@ -105,7 +106,10 @@ export function decide(
 
 type Cached = { at: number; releases: Release[] }
 
-/** The release list, from the last 30 minutes' copy when there is one. Null when it cannot be found out (offline, GitHub busy). */
+/**
+ * The release list, from the last 30 minutes' copy when there is one. Null when it cannot be found out (offline, GitHub busy).
+ * With maxAge 0 (the person asked) an old copy is never passed off as the answer.
+ */
 export async function fetchReleases(fetchFn: typeof fetch = fetch, now = Date.now(), maxAge = CACHE_MS): Promise<Release[] | null> {
   const cached = readJson<Cached>('kinspirit.releases')
   if (cached && Array.isArray(cached.releases) && now - cached.at < maxAge) return cached.releases
@@ -119,7 +123,7 @@ export async function fetchReleases(fetchFn: typeof fetch = fetch, now = Date.no
     write('kinspirit.releases', JSON.stringify({ at: now, releases } satisfies Cached))
     return releases
   } catch {
-    return cached && Array.isArray(cached.releases) ? cached.releases : null
+    return maxAge > 0 && cached && Array.isArray(cached.releases) ? cached.releases : null
   }
 }
 
@@ -134,11 +138,27 @@ export async function installedBuild(): Promise<number> {
   }
 }
 
+/** The installed app's version as people see it, like 1.57 ('' on the web). */
+export async function installedVersion(): Promise<string> {
+  if (Capacitor.getPlatform() !== 'android') return ''
+  try {
+    const { App } = await import('@capacitor/app')
+    return (await App.getInfo()).version
+  } catch {
+    return ''
+  }
+}
+
 /** Looks for an update. ok is false when it could not be checked; that never blocks anyone. */
 export async function checkForUpdate(manual = false): Promise<{ ok: boolean; decision: Decision }> {
   const installed = await installedBuild()
   if (!installed) return { ok: false, decision: { kind: 'none' } }
-  const releases = await fetchReleases(fetch, Date.now(), manual ? 0 : CACHE_MS)
+  let releases = await fetchReleases(fetch, Date.now(), manual ? 0 : CACHE_MS)
+  // GitHub's list is limited per network and may refuse. Ask the other way which build is the newest.
+  if (!releases) {
+    const code = await latestBuild()
+    if (code) releases = [{ code, name: `Update ${code}`, items: [], apkUrl: `https://github.com/${REPO}/releases/download/v${code}/kinspirit.apk` }]
+  }
   if (!releases) return { ok: false, decision: { kind: 'none' } }
   const r = decide(installed, releases, readJson<UpdateState>('kinspirit.update'), Date.now(), manual)
   write('kinspirit.update', r.state ? JSON.stringify(r.state) : null)

@@ -38,7 +38,7 @@ describe('step 104: the build and the host', () => {
   })
   it('Settings on the website has a button that gets the latest version', () => {
     const s = readFileSync('src/app/SettingsTab.tsx', 'utf8')
-    expect(s).toContain('Get the latest version')
+    expect(s).toContain('Check for updates')
     expect(s).toContain('refreshToLatest')
   })
 })

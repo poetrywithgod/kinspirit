@@ -7,6 +7,7 @@ import {
   LATEST_APK_URL,
   WHATS_NEW,
   checkForUpdate,
+  installedVersion,
   hideInvite,
   inviteHidden,
   markWhatsNewSeen,
@@ -39,10 +40,13 @@ export function AppUpdates() {
   const downloaded = useRef(false)
 
   const check = useCallback(async (manual: boolean) => {
+    if (manual) setNotice('Checking for updates…')
     const r = await checkForUpdate(manual)
     if (manual) {
+      const v = await installedVersion()
       if (!r.ok) setNotice('Could not check for updates. Please check your connection and try again.')
-      else if (r.decision.kind === 'none') setNotice('Kinspirit is up to date.')
+      else if (r.decision.kind === 'none') setNotice(`Kinspirit${v ? ` ${v}` : ''} is up to date.`)
+      else setNotice('')
     }
     if (r.decision.kind === 'soft' && !manual && skippedThisVisit()) setDecision({ kind: 'none' })
     else setDecision(r.decision)

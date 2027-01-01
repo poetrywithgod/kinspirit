@@ -14,7 +14,8 @@ android {
         applicationId "com.kinspirit.app"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
-        versionName "1.0"
+        // Goes up by itself with every build: 1.<build number>, the same number as the GitHub release.
+        versionName "1.${System.getenv("VERSION_CODE") ?: "1"}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

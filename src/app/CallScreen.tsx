@@ -62,6 +62,13 @@ function useElapsed(since: number) {
 }
 
 /** Runs the full-screen call and the slim "in call" bar, whichever is needed. */
+/** In a busy call the talker may be scrolled out of sight, so their name is shown above the cards. */
+function talking(people: { name: string; me: boolean; speaking: boolean; muted: boolean }[]): string {
+  const names = people.filter((p) => p.speaking && !p.muted).map((p) => (p.me ? 'You' : `@${p.name}`))
+  if (!names.length) return ''
+  return `Talking: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
+}
+
 export function CallLayer() {
   const c = useCall()
   const secs = useElapsed(c.startedAt)
@@ -330,7 +337,13 @@ export function CallLayer() {
           {c.dial === 'none' && !connecting && <p className="duo-time">{fmtDur(secs)}</p>}
         </div>
       ) : (
-        <ul className="people">
+        <>
+        {c.people.length > 4 && (
+          <p className="talking-now" role="status">
+            {talking(c.people)}
+          </p>
+        )}
+        <ul className={`people${c.people.length > 4 ? ' crowd' : ''}`}>
           {c.people.map((p) => (
             <li key={p.id} className={`person-card${p.speaking ? ' speaking' : ''}${p.muted ? ' muted' : ''}`} style={{ '--hue': String(hueOf(p.name)) } as import('react').CSSProperties}>
               <span className={`mic-badge${p.muted ? ' off' : ''}`} aria-label={p.muted ? 'Muted' : 'Mic on'}>
@@ -339,11 +352,10 @@ export function CallLayer() {
               <button type="button" className="card-hit" aria-label={`@${p.name}${p.me ? ' (you)' : ''}: profile and options`} onClick={() => setWhoId(p.id)}>
                 <span className="card-avatar">
                   <span className="card-ring" aria-hidden="true" />
-                  <Avatar src={p.avatar} name={p.name} size={68} />
+                  <Avatar src={p.avatar} name={p.name} size={c.people.length > 4 ? 48 : 68} />
                 </span>
                 <span className="card-name">
-                  @{p.name}
-                  {p.me ? ' (you)' : ''}
+                  {c.people.length > 4 ? (p.me ? 'You' : p.name) : `@${p.name}${p.me ? ' (you)' : ''}`}
                 </span>
                 <span className="card-tags">
                   {p.away && <span className="role small away">In another app</span>}
@@ -354,6 +366,7 @@ export function CallLayer() {
           ))}
           {connecting && <li className="muted center">Joining…</li>}
         </ul>
+        </>
       )}
 
       {c.shown && (

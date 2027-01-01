@@ -21,8 +21,8 @@ import { setDataSaver, useDataSaver } from '../dataSaver'
 import { LABEL, recSupport, setRecFormat, useRecFormat, type RecFormat } from '../recfmt'
 import { refreshBlocks, unblockPerson, useBlocks } from '../blocks'
 import { isAndroid, isNative } from '../native'
-import { CHECK_UPDATE_EVENT, LATEST_APK_URL } from '../appUpdate'
-import { refreshToLatest } from '../updateNotice'
+import { CHECK_UPDATE_EVENT, LATEST_APK_URL, installedVersion } from '../appUpdate'
+import { newerVersionLive, refreshToLatest } from '../updateNotice'
 import { QrSheet } from './QrSheet'
 import { useOwnPhoto } from './OwnPhoto'
 import { ChevronDownIcon } from './icons'
@@ -91,6 +91,11 @@ export function SettingsTab({
   const recOk = recSupport()
   const [shareMsg, setShareMsg] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
+  const [webCheck, setWebCheck] = useState<'' | 'checking' | 'current' | 'failed'>('')
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    void installedVersion().then(setVersion)
+  }, [])
   const [disc, setDisc] = useState<boolean | null>(null)
   useEffect(() => {
     void myDiscoverable().then(setDisc).catch(() => undefined)
@@ -385,9 +390,28 @@ export function SettingsTab({
         <div className="settings-card app-card">
           <h2 className="section-title flush">Kinspirit website</h2>
           <p className="muted small">Not seeing the newest screens? Tap below to get the latest version of Kinspirit. Your chats stay safe.</p>
-          <button type="button" className="btn btn-quiet" onClick={() => void refreshToLatest()}>
-            Get the latest version
+          <button
+            type="button"
+            className="btn btn-quiet"
+            disabled={webCheck === 'checking'}
+            onClick={() => {
+              setWebCheck('checking')
+              void newerVersionLive().then((newer) => {
+                if (newer) return refreshToLatest()
+                setWebCheck(newer === false ? 'current' : 'failed')
+              })
+            }}
+          >
+            {webCheck === 'checking' ? 'Checking…' : 'Check for updates'}
           </button>
+          {(webCheck === 'current' || webCheck === 'failed') && (
+            <p className="muted small" role="status">
+              {webCheck === 'current' ? 'You have the latest version.' : 'Could not check. Check your connection and try again.'}{' '}
+              <button type="button" className="link-btn" onClick={() => void refreshToLatest()}>
+                Reload anyway
+              </button>
+            </p>
+          )}
         </div>
       )}
       {!isNative() && (
@@ -426,7 +450,8 @@ export function SettingsTab({
         </div>
       )}
       <p className="muted small center" aria-label="App version">
-        App version {typeof __BUILD_TIME__ === 'string' ? new Date(__BUILD_TIME__).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}
+        App version {version ? `${version} · ` : ''}
+        {typeof __BUILD_TIME__ === 'string' ? new Date(__BUILD_TIME__).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}
       </p>
     </section>
   )

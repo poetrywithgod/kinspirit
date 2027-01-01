@@ -2494,6 +2494,19 @@ select.sheet-input { appearance: auto; }
 .card-more { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.35); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .person-card.speaking .card-ring { animation: none; opacity: 0.8; } }
 
+/* a busy call (more than 4 people): 4 to a row, smaller cards, and a line saying who is talking */
+.talking-now { flex: none; margin: 6px 14px 0; min-height: 20px; text-align: center; font-size: 13px; font-weight: 600; color: #4ade80; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people.crowd { grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 6px; padding: 6px 8px 10px; }
+@media (min-width: 700px) { .people.crowd { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+.crowd .person-card { gap: 4px; padding: 10px 2px 6px; border-radius: 16px; }
+.crowd .card-ring { inset: -4px; }
+.crowd .card-name { width: 100%; text-align: center; font-size: 12px; }
+.crowd .card-tags { min-height: 0; }
+.crowd .card-tags .talking { display: none; }
+.crowd .card-tags .role { font-size: 9px; padding: 0 4px; white-space: nowrap; overflow: hidden; max-width: 100%; }
+.crowd .mic-badge { top: 4px; left: 4px; width: 20px; height: 20px; z-index: 2; }
+.crowd .mic-badge svg { width: 12px; height: 12px; }
+
 /* emoji tabs */
 .sticker-wrap { border-top: 1px solid rgba(128, 128, 128, 0.25); background: var(--surface, #fff); }
 .sticker-wrap .sticker-panel { border-top: 0; }
