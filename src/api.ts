@@ -663,6 +663,8 @@ export const callBeat = (cid: string) => db.rpc<number>('call_beat', { cid })
 export const callLeave = async (cid: string) => void (await db.rpc<unknown>('call_leave', { cid }))
 export const callOngoing = async (cid: string) => (await db.rpc<{ call_id: string | null; count: number }[] | null>('call_ongoing', { cid }))?.[0] ?? null
 export type RosterPerson = { user_id: string; username: string; avatar_url: string | null }
+/** Host: marks a group call or meeting as over for everyone (step 111). */
+export const callEndAll = async (cid: string) => void (await db.rpc<unknown>('call_end_all', { cid }))
 export const callRoster = (cid: string) => db.rpc<RosterPerson[]>('call_roster', { cid })
 export type CallAttendee = RosterPerson & { joined_at: string; seconds: number }
 export const callSummary = (mid: string) => db.rpc<CallAttendee[]>('call_summary', { mid })

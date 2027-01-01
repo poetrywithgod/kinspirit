@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { dataSaver } from './dataSaver'
 import { canPresentSlides, makeSlideshow, type Slideshow } from './present'
 import { decodeVerseMsg, encodeVerseText, type Shown } from './bible/verses'
-import { ApiError, type CallPass, answerCall, callIsVideo, callSetVideo, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster, callCommand, callCommandsSince } from './api'
+import { ApiError, type CallPass, answerCall, callIsVideo, callSetVideo, avatarsFor, usernamesFor, inviteToCall, callHost, callPass, screenPass, callRow, callStatus, endCall, startCallRpc, callBeat, callLeave, callOngoing, callRoster, callEndAll, callCommand, callCommandsSince } from './api'
 import { CallRoom, isDenied, warmCall } from './callRoom'
 import type { Wire } from './callWire'
 import { addLocalAudio } from './library'
@@ -163,7 +163,11 @@ let beatCid = ''
 function startBeat(cid: string) {
   window.clearInterval(beatTimer)
   beatCid = cid
-  const beat = () => void callBeat(cid).catch(() => undefined)
+  // If I hung up while a report was on its way, say "I left" again so it does not put me back in the call.
+  const beat = () =>
+    void callBeat(cid)
+      .then(() => (beatCid === cid ? undefined : callLeave(cid)))
+      .catch(() => undefined)
   beat()
   beatTimer = window.setInterval(beat, 25000)
 }
@@ -171,7 +175,7 @@ function stopBeat() {
   window.clearInterval(beatTimer)
   const cid = beatCid
   beatCid = ''
-  if (cid) void callLeave(cid).catch(() => undefined)
+  if (cid) void retry(() => callLeave(cid)).catch(() => undefined)
 }
 
 // Host commands also come through the database (see hostAction). Asked every few seconds in a group call or meeting.
@@ -245,7 +249,7 @@ function refresh() {
         peerGone = window.setTimeout(() => {
           peerGone = 0
           if (st.phase === 'live' && st.people.length <= 1) {
-            if (st.callId) void endCall(st.callId).catch(() => undefined)
+            if (st.callId) finish(st.callId)
             cleanup('The call ended.')
           }
         }, 30000)
@@ -271,7 +275,15 @@ function refresh() {
   }, 120)
 }
 
+// Goes up every time a call is ended here. Anything still connecting for an older number must stop:
+// otherwise pressing End while a call was still connecting let it carry on in the background.
+let gen = 0
+class Ended extends Error {}
+/** Ending must reach the server even on a weak network, or the chat keeps saying the call is going on. */
+const finish = (id: string, failed = false) => void retry(() => endCall(id, failed)).catch(() => undefined)
+
 function cleanup(reason = '') {
+  gen++
   micWanted = false
   void callServiceOff()
   void resetRoutes()
@@ -329,6 +341,7 @@ async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
       return await fn()
     } catch (e) {
       last = e
+      if (e instanceof Ended) throw e // hung up on purpose: trying again would restart the call
       if (e instanceof ApiError && e.status && e.status >= 400 && e.status < 500) throw e // a real "no", not a hiccup
       await wait(700 * (i + 1))
     }
@@ -434,7 +447,9 @@ function applyLock(on: boolean) {
 /** Opens the room: gets a pass, connects and wires up events. Used for joining and for coming back after a drop. */
 async function openRoom(cid: string): Promise<CallPass> {
   warmCall() // download the call libraries while the pass is being fetched
+  const at = gen
   const pass = await retry(() => callPass(cid))
+  if (at !== gen) throw new Ended()
   nameCache.set(pass.me, pass.name)
   const r: CallRoom = new CallRoom(pass, {
     onChange: () => room === r && refresh(),
@@ -488,6 +503,10 @@ async function openRoom(cid: string): Promise<CallPass> {
     void r.close()
     throw e
   }
+  if (at !== gen) {
+    void r.close()
+    throw new Ended()
+  }
   set({ needsSound: false })
   return pass
 }
@@ -496,10 +515,11 @@ async function openRoom(cid: string): Promise<CallPass> {
 async function comeBack() {
   if (rejoining || st.phase === 'idle') return
   rejoining = true
+  const at = gen
   const wantMic = st.micOn
   set({ reconnecting: true })
   try {
-    for (let i = 0; i < 6 && getCall().phase !== 'idle'; i++) {
+    for (let i = 0; i < 6 && at === gen; i++) {
       try {
         const old = room
         room = null
@@ -516,6 +536,7 @@ async function comeBack() {
         rejoining = false
         return
       } catch (e) {
+        if (e instanceof Ended) return
         if (e instanceof ApiError && e.status && e.status >= 400 && e.status < 500) break // not allowed back in
         await wait(2000 * (i + 1))
       }
@@ -523,7 +544,7 @@ async function comeBack() {
   } finally {
     rejoining = false
   }
-  if (getCall().phase !== 'idle') cleanup('You lost connection and the call ended.')
+  if (at === gen && getCall().phase !== 'idle') cleanup('You lost connection and the call ended.')
 }
 
 /** Join the call for this chat. As the caller (`opts.caller`) this also starts ringing the others. */
@@ -537,11 +558,20 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
     return set({ error: 'You are already in another call. Leave it first.', open: false })
   }
   set({ ...idle, phase: 'connecting', open: true, cid: chat.id, title: chat.name, direct: chat.kind !== 'group', meeting: !!chat.meeting, guest: !!opts.guest, callId: opts.callId ?? '' })
+  const at = gen
+  const stillOn = () => {
+    if (at !== gen) throw new Ended()
+  }
   try {
     // Get the pass first: if calls are not working, nobody is rung for nothing.
     const pass = await retry(() => openRoom(chat.id), 2)
     if (opts.caller) {
+      stillOn()
       const c = await startCallRpc(chat.id)
+      if (at !== gen) {
+        if (c?.mine) finish(c.id) // I hung up while it was starting: do not leave it ringing
+        throw new Ended()
+      }
       if (!c) throw new ApiError('call_failed', 'Could not start the call. Try again.')
       if (c.mine) {
         set({ callId: c.id, isCaller: true, dial: 'calling' })
@@ -552,6 +582,7 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
         set({ callId: c.id })
       }
     }
+    stillOn()
     set({ phase: 'live', role: pass.role, startedAt: Date.now(), locked: pass.locked, canSpeak: pass.role === 'host' || !pass.locked })
     void holdScreenAwake()
     if (pass.role === 'host' || !pass.locked) {
@@ -564,6 +595,7 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
     } else {
       set({ notice: 'The host has locked microphones.' })
     }
+    stillOn()
     const video = !!opts.video || (!opts.caller && !opts.resume && !!opts.callId && (await callIsVideo(opts.callId)) === true)
     if (video && room) {
       set({ video: true })
@@ -573,6 +605,14 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
         )
       }
     }
+    stillOn()
+    // Joined a one-to-one call without knowing its number (from the banner or a link)? Find it, so that
+    // End on either phone ends it for both.
+    if (st.direct && !st.callId) {
+      const running = await callOngoing(chat.id)?.catch(() => null)
+      stillOn()
+      if (running?.call_id) set({ callId: running.call_id })
+    }
     rememberCall()
     startBeat(chat.id)
     if (!st.direct) startCommands(chat.id)
@@ -580,7 +620,8 @@ export async function joinCall(chat: CallTarget, opts: { caller?: boolean; callI
     if (st.isCaller) watchCall()
     else if (st.direct && st.callId) watchEnded()
   } catch (e) {
-    if (st.isCaller && st.callId) void endCall(st.callId, true).catch(() => undefined)
+    if (at !== gen) return // ended on purpose while connecting (there may already be a new call)
+    if (st.isCaller && st.callId) finish(st.callId, true)
     cleanup(e instanceof ApiError ? e.message : 'Could not join the call. Check your internet and try again.')
   }
 }
@@ -653,21 +694,14 @@ export async function startCall(chat: CallTarget, opts: { video?: boolean } = {}
     if (getCall().phase === 'live') set({ notice: 'A call was already going on, so you joined it.' })
     return
   }
-  let active = false
-  try {
-    active = (await callStatus(chat.id)).active // people on an older version of the app
-  } catch (e) {
-    return set({ error: e instanceof ApiError ? e.message : 'Could not start the call.' })
-  }
-  await joinCall(chat, active ? opts : { ...opts, caller: true })
-  if (active) set({ notice: 'A call was already going on, so you joined it.' })
+  await joinCall(chat, { ...opts, caller: true })
 }
 
 export function leaveCall() {
   if (st.phase === 'idle') return
   const { callId, isCaller, dial, direct } = st
   // Hanging up while it is still ringing makes it a missed call; ending a one-to-one call closes it.
-  if (callId && ((direct && st.people.length <= 2) || (isCaller && dial !== 'none'))) void endCall(callId).catch(() => undefined)
+  if (callId && ((direct && st.people.length <= 2) || (isCaller && dial !== 'none'))) finish(callId)
   cleanup()
 }
 
@@ -691,6 +725,7 @@ export async function endCallForAll(): Promise<boolean> {
       return false
     }
   }
+  await callEndAll(cid)?.catch(() => undefined) // and the chat stops showing it as running
   cleanup()
   return true
 }

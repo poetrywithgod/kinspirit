@@ -106,6 +106,7 @@ async function load() {
     callLeave: vi.fn(async () => undefined),
     callOngoing: vi.fn(async () => null),
     callRoster: vi.fn(async () => []),
+    callEndAll: vi.fn(async () => undefined),
     startCallRpc: vi.fn(async () => ({ id: 'm1', mine: true })),
   }))
   vi.doMock('../src/nativeCall', () => ({ callServiceOn: vi.fn(), callServiceOff: vi.fn(async () => undefined), callServiceRunning: () => false }))
@@ -554,3 +555,18 @@ describe('ending the call for everyone', () => {
   })
 })
 
+
+describe('ending while still connecting', () => {
+  it('stays ended and rings nobody', async () => {
+    const c = await load()
+    const api = await import('../src/api')
+    const joining = c.joinCall({ id: CHAT, name: 'Bob', kind: 'direct' }, { caller: true })
+    c.leaveCall()
+    await joining
+    await flush()
+    expect(c.getCall().phase).toBe('idle')
+    expect(rooms.every((r) => r.closed)).toBe(true)
+    expect(api.startCallRpc).not.toHaveBeenCalled()
+    expect(api.callBeat).not.toHaveBeenCalled()
+  })
+})

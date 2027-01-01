@@ -29,7 +29,7 @@ import { MessageText } from './MessageText'
 import { ReactionsSheet } from './ReactionsSheet'
 import { CallDetails } from './CallDetails'
 import { applyFormat, plainText, type Mark } from '../format'
-import { callOngoing, callPresent, callStatus, pinMessage, pinnedMessages } from '../api'
+import { callOngoing, callPresent, pinMessage, pinnedMessages } from '../api'
 import { previewOf } from '../forwardMedia'
 import { joinCall, showCall, startCall, useCall } from '../call'
 import { VoiceBubble } from './VoiceBubble'
@@ -197,12 +197,16 @@ export function ChatView({
   const [inCall, setInCall] = useState<FloatingPerson[]>([]) // who is in the running call, for the floating bar
   const recentCall = messages.some((m) => m.kind === 'call' && Date.now() - new Date(m.created_at).getTime() < 6 * 3600 * 1000)
   const inThisCall = call.phase !== 'idle' && call.cid === chat.id
+  // While I am in the call the banner is not refreshed, so forget it: it must not reappear when I hang up.
+  useEffect(() => {
+    if (inThisCall) setCallInfo(null)
+  }, [inThisCall])
   usePolling(
     async () => {
       try {
-        const running = await callOngoing(chat.id).catch(() => null)
-        // Nobody on the new version is in it: ask the call service too (people on an older app).
-        setCallInfo(running?.count ? { active: true, count: running.count } : await callStatus(chat.id))
+        // Our own record decides. The call service is slow to notice people leaving, so it is not asked.
+        const running = await callOngoing(chat.id)
+        setCallInfo(running?.count ? { active: true, count: running.count } : null)
         if (running?.count) {
           const rows = (await callPresent(chat.id)?.catch(() => [])) ?? []
           setInCall(rows.map((p) => ({ id: p.user_id, name: p.username, avatar: p.avatar_url })))

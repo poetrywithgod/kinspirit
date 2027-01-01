@@ -5,7 +5,7 @@ import { useBackClose } from '../backStack'
 import { GROUP_LABEL, docGroup, docKind, type DocGroup } from '../docs'
 import { saveMediaRecord } from '../localdb'
 import { downloadToDevice, getMediaBlob } from '../mediaStore'
-import { ACCEPT, addFile, fetchItem, listChat, listMine, listPerson, refuse, removeItem, setPublic, syncChat, type ShelfItem } from '../shelf'
+import { ACCEPT, addFile, fetchItem, listChat, listMine, listPerson, onPhoneOnly, publish, refuse, removeItem, setPublic, syncChat, type ShelfItem } from '../shelf'
 import { fmtSize, shortWhen } from '../time'
 import { DocViewer } from './DocViewer'
 import { BackIcon, DotsIcon, DownloadIcon, FileIcon, GlobeIcon, LockIcon, SearchIcon } from './icons'
@@ -98,6 +98,16 @@ export function LibraryView({ scope, onClose }: { scope: Scope; onClose: () => v
     const next = !i.is_public
     setMenu(null)
     try {
+      if (onPhoneOnly(i)) {
+        setBusy(`Uploading ${i.name}…`)
+        try {
+          await publish(i, await blobOf(i))
+        } finally {
+          setBusy('')
+        }
+        await load()
+        return setNote('Public: anyone on Kinspirit can read it from your profile.')
+      }
       await setPublic(i.id, next)
       setItems((cur) => (cur ?? []).map((x) => (x.id === i.id ? { ...x, is_public: next } : x)))
       setNote(next ? 'Public: anyone on Kinspirit can read it from your profile.' : `Private: ${privateLabel(i, isGroup).toLowerCase()} can read it.`)
@@ -153,6 +163,11 @@ export function LibraryView({ scope, onClose }: { scope: Scope; onClose: () => v
           </div>
         )}
 
+        {scope.type === 'mine' && !!items?.some((i) => !i.is_public) && (
+          <p className="muted">
+            {items.filter((i) => !i.is_public).length} of your documents are private, so others do not see them on your profile. To share one, tap its three dots, then Make public.
+          </p>
+        )}
         {items === null && <p className="muted center">Loading…</p>}
         {items?.length === 0 && (
           <div className="shelf-empty">
@@ -189,7 +204,7 @@ export function LibraryView({ scope, onClose }: { scope: Scope; onClose: () => v
                     {scope.type !== 'person' && (
                       <em className={i.is_public ? 'pub' : ''}>
                         {i.is_public ? <GlobeIcon /> : <LockIcon />}
-                        {i.is_public ? 'Public' : privateLabel(i, isGroup)}
+                        {i.is_public ? 'Public' : onPhoneOnly(i) ? 'Only me · on this phone' : privateLabel(i, isGroup)}
                       </em>
                     )}
                   </span>
@@ -240,7 +255,7 @@ export function LibraryView({ scope, onClose }: { scope: Scope; onClose: () => v
               <LockIcon />
               <span>
                 <b>Private</b>
-                <small>{scope.type === 'chat' ? (isGroup ? 'Only members of this group' : 'Only the two of you') : 'Only you'}</small>
+                <small>{scope.type === 'chat' ? (isGroup ? 'Only members of this group' : 'Only the two of you') : 'Only you. Stays on this phone and is not uploaded'}</small>
               </span>
             </button>
             <button type="button" className="shelf-choice" onClick={() => void upload(true)}>

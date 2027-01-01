@@ -52,6 +52,13 @@ public class KinCallService extends Service {
         return START_NOT_STICKY;
     }
 
+    /** The app was swiped away: the call is gone, so its notification must go too. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         if (wake != null && wake.isHeld()) wake.release();

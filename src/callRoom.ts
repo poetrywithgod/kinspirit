@@ -145,7 +145,8 @@ export class CallRoom {
       /* older SDK */
     }
     await client.join(p.app, p.channel, p.token, p.uid)
-    if (this.closed) return
+    // Hung up while still joining: get out again, or I would stay in the call unseen.
+    if (this.closed) return void (await client.leave?.()?.catch(() => undefined))
     // On a weak network the call must not wait for Signaling (names and extras): give it a moment, then go on
     // and let it finish behind the scenes.
     let late = 0
